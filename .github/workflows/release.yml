@@ -25,15 +25,20 @@ jobs:
           go-version: '1.23.x'
       - run: go test ./...
       - name: Package
+        env:
+          TAG: ${{ inputs.version || github.ref_name }}
         run: |
           set -euo pipefail
+          TAG="v${TAG#v}"
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Invalid release version: $TAG"; exit 1; }
           mkdir -p dist stage
           cp configs/config.example.yaml deploy/systemd/portkeeper.service stage/
           for arch in amd64 arm64; do
             CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -ldflags="-s -w" -o stage/portkeeper ./cmd/portkeeper
             tar -czf "dist/portkeeper-linux-$arch.tar.gz" -C stage portkeeper config.example.yaml portkeeper.service
           done
-          cp deploy/scripts/install-release.sh dist/install.sh
+          sed "s/@RELEASE_TAG@/$TAG/g" deploy/scripts/install-release.sh > dist/install.sh
+          chmod +x dist/install.sh
           bash -n dist/install.sh
           cd dist
           sha256sum portkeeper-linux-*.tar.gz install.sh > checksums.txt

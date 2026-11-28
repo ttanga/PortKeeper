@@ -12,14 +12,14 @@ GitHub Actions builds and tests release binaries for amd64 and arm64. It does no
 
 Ubuntu 24.04 or compatible Debian/Ubuntu, root access, and control of the provider firewall.
 
-## 3. Install on a new VPS
+## 3. Install or update on a VPS
 
 ```sh
 curl -fsSL https://github.com/ttanga/PortKeeper/releases/latest/download/install.sh -o /tmp/portkeeper-install.sh
 sudo bash /tmp/portkeeper-install.sh
 ```
 
-The installer checks the release archive checksum, installs dependencies and registers the service. It refuses existing installations.
+The same script installs or updates PortKeeper. Each published installer is pinned to its own release tag; the latest URL selects the latest published installer. On a new VPS it installs dependencies and registers the service. On an existing supported installation it updates only the binary, verifies the archive checksum, preserves configuration and state, and rolls back if the service fails to start.
 
 ## 4. Configure
 
@@ -132,41 +132,16 @@ cannot bypass PortKeeper's per-port DROP.
 
 Run the PortKeeper Release workflow on main with a new semantic version. Wait for publication in GitHub Releases.
 
-## 8. Manual update
+## 8. Update to a specific release
 
-Run as root. Set APP to the installed binary directory (check systemctl cat portkeeper). Set BASE to the published release URL.
+Download and run the installer for the desired release (example version; replace with a published version containing the unified installer):
 
 ```sh
-(
-set -eu
-APP=/apps/golang/PortKeeper
-BASE=https://github.com/ttanga/PortKeeper/releases/latest/download
-case "$(uname -m)" in
-  x86_64) arch=amd64 ;;
-  aarch64|arm64) arch=arm64 ;;
-  *) exit 1 ;;
-esac
-tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
-cd "$tmp"
-asset=portkeeper-linux-$arch.tar.gz
-curl -fsSLO "$BASE/$asset"
-curl -fsSLO "$BASE/checksums.txt"
-grep -F "  $asset" checksums.txt | sha256sum -c -
-tar -xzf "$asset"
-test -x "$APP/portkeeper"
-cp -a "$APP/portkeeper" "$APP/portkeeper.previous"
-install -o root -g portkeeper -m 0755 portkeeper "$APP/portkeeper.new"
-mv -f "$APP/portkeeper.new" "$APP/portkeeper"
-if ! (systemctl restart portkeeper && sleep 2 && systemctl is-active --quiet portkeeper); then
-  mv -f "$APP/portkeeper.previous" "$APP/portkeeper"
-  systemctl restart portkeeper
-  exit 1
-fi
-)
+curl -fsSL https://github.com/ttanga/PortKeeper/releases/download/v1.1.2/install.sh -o /tmp/portkeeper-install.sh
+sudo bash /tmp/portkeeper-install.sh
 ```
 
-Configuration, credentials and persisted state are not replaced. Inspect service logs after updating.
+The script detects the installed binary using systemd, supports both /apps/golang/PortKeeper and the legacy /app/golang/PortKeeper, and refuses ambiguous or incomplete installations. It checks the release archive checksum before replacing the binary atomically, keeps portkeeper.previous, restarts the service and rolls back on startup failure. It does not replace the configuration, service unit, credentials or state. Updating restarts the service even if it was stopped. Selecting an older release can downgrade the binary; compatibility with older configuration is not guaranteed. Check service logs after updating. Older published installers retain their original behavior.
 
 ### Update the application and set/reset the admin password
 
