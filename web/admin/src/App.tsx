@@ -14,6 +14,7 @@ function remainingTime(expiresAt: string, now: number) {
 }
 
 type Config = {
+  trusted_proxies?: string[];
   firewall?: { protected_interfaces?: string[] };
   listen_addr: string;
   public_base_url: string;
@@ -114,7 +115,7 @@ export default function App() {
     if (!config) return;
     setBusy(true); setError(""); setMessage("");
     try {
-      const response = await api("/api/config", { method: "PUT", body: JSON.stringify(config) });
+      const response = await api("/api/config", { method: "PUT", body: JSON.stringify({ ...config, trusted_proxies: (config.trusted_proxies ?? []).map(x => x.trim()).filter(Boolean) }) });
       const result = await response.json();
       setConfig(result.config);
       setMessage("Конфигурация сохранена, правила firewall обновлены.");
@@ -151,7 +152,7 @@ export default function App() {
         throw new Error("Файл не содержит корректную конфигурацию.");
       if (!window.confirm("Импорт заменит текущие настройки и правила доступа. Конфигурация будет сразу сохранена и применена. Продолжить?")) return;
       setBusy(true);
-      const response = await api("/api/config", { method: "PUT", body: JSON.stringify(imported) });
+      const response = await api("/api/config", { method: "PUT", body: JSON.stringify({ ...imported, trusted_proxies: imported.trusted_proxies ?? config?.trusted_proxies ?? [] }) });
       const result = await response.json();
       setConfig(result.config); setExpandedRule(null); setExpandedPath(null);
       setMessage("Настройки импортированы и применены." + (result.restart_required ? " Для применения TLS-настроек нужен перезапуск PortKeeper." : ""));
@@ -259,6 +260,7 @@ export default function App() {
             <label>Default TTL<input value={config.default_ttl} onChange={(e) => setConfig({ ...config, default_ttl: e.target.value })} /></label>
             <label>Rate limit requests<input type="number" min="1" value={config.rate_limit_requests} onChange={(e) => setConfig({ ...config, rate_limit_requests: Number(e.target.value) })} /></label>
             <label>Rate limit window<input value={config.rate_limit_window} onChange={(e) => setConfig({ ...config, rate_limit_window: e.target.value })} /></label>
+            <label className="wide">Trusted proxies<textarea rows={3} spellCheck={false} placeholder={"127.0.0.1/32\n::1/128"} value={(config.trusted_proxies ?? []).join("\n")} onChange={e => setConfig({ ...config, trusted_proxies: e.target.value.split(/\r?\n/) })} /><small className="muted">Доверенные прокси, по одному CIDR на строку. Пустое поле — игнорировать X-Real-IP. Пример для локального Nginx. Указывайте только контролируемые вами прокси.</small></label>
             <label className="wide">State file<input value={config.state_file} disabled /></label>
           </div>
         </section>

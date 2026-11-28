@@ -317,7 +317,9 @@ func (c *adminController) configHandler(w http.ResponseWriter, r *http.Request) 
 		}
 		// Listener, state storage and admin transport are host-level settings.
 		next.ListenAddr = current.ListenAddr
-		next.TrustedProxies = current.TrustedProxies
+		if next.TrustedProxies == nil {
+			next.TrustedProxies = current.TrustedProxies
+		}
 		next.StateFile = current.StateFile
 		next.Admin.Enabled = current.Admin.Enabled
 		next.Admin.ListenAddr = current.Admin.ListenAddr
