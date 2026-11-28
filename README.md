@@ -2,85 +2,30 @@
 
 PortKeeper temporarily allows TCP access to configured VPS ports for the source IP that calls a configured GUID endpoint.
 
-This README describes a clean installation on a new Ubuntu VPS, GitHub Actions deployment, and recovery/migration to another server.
+This README describes installation, manual release updates, and recovery on Ubuntu VPS.
 
-## 1. How deployment works
+## 1. Releases
 
-- GitHub Actions runs tests and builds the Linux amd64 binary.
-- The workflow uploads **only the binary** to the VPS over SSH.
-- A root-owned deployment script installs the binary, restarts the systemd service, checks that it became active, and rolls back the previous binary if startup fails.
-- The runtime configuration stays on the VPS and is **not** stored in or deployed from GitHub.
-- The systemd service runs as the unprivileged `portkeeper` user with only the required `CAP_NET_ADMIN` and `CAP_NET_RAW` capabilities.
-
-The VPS does not need Go installed for the normal GitHub Actions deployment. Go 1.23+ is needed only to build or test the project manually.
+GitHub Actions builds and tests release binaries for amd64 and arm64. It does not connect to VPS hosts. Publish a version using Actions → PortKeeper Release → Run workflow on main. No deployment SSH keys or VPS secrets are required.
 
 ## 2. Requirements
 
-- Ubuntu 24.04 (or a compatible recent Ubuntu/Debian release).
-- A public hostname or IP address for SSH access.
-- GitHub repository access and permission to configure Actions variables/secrets.
-- An SSH key pair dedicated to GitHub Actions deployment.
-- The ability to configure the VPS provider firewall/security group.
+Ubuntu 24.04 or compatible Debian/Ubuntu, root access, and control of the provider firewall.
 
-The setup script installs `ipset`, `iptables`, and `sudo`. It creates the `portkeeper` service account and the `deploy` SSH account.
-
-## 3. Prepare the deployment SSH key
-
-Generate a dedicated key pair on your trusted workstation (not on the VPS):
+## 3. Install on a new VPS
 
 ```sh
-ssh-keygen -t ed25519 -C "github-actions-portkeeper" -f ./portkeeper_deploy
+curl -fsSL https://github.com/ttanga/PortKeeper/releases/latest/download/install.sh -o /tmp/portkeeper-install.sh
+sudo bash /tmp/portkeeper-install.sh
 ```
 
-This creates:
+The installer checks the release archive checksum, installs dependencies and registers the service. It refuses existing installations.
 
-- `portkeeper_deploy` — private key. Keep it secret; it will be stored as a GitHub Actions secret.
-- `portkeeper_deploy.pub` — public key. This will be installed for the `deploy` account on the VPS.
+## 4. Configure
 
-Do not use your personal SSH key or another service's key for this deployment.
+Edit /apps/golang/PortKeeper/config.yaml. Both listeners default to loopback; configure secure external access explicitly. Older installations may use /app/golang/PortKeeper instead; inspect systemctl cat portkeeper and use the actual path throughout this README.
 
-## 4. Bootstrap a new VPS
-
-Connect to the new VPS as root (or use an account with sudo). Install Git and clone the repository:
-
-```sh
-apt-get update
-apt-get install -y git
-git clone https://github.com/ttanga/PortKeeper.git
-cd PortKeeper
-```
-
-Run the bootstrap script, passing the contents of `portkeeper_deploy.pub` as its single argument:
-
-```sh
-sudo bash deploy/scripts/setup-vps.sh 'ssh-ed25519 AAAA... github-actions-portkeeper'
-```
-
-Replace the example key with the complete, actual one-line public key. If already logged in as root, the `sudo` prefix is optional.
-
-The script:
-
-- installs `ipset`, `iptables`, and `sudo`;
-- creates the `portkeeper` system user and `deploy` SSH user if missing;
-- installs the public key in `/home/deploy/.ssh/authorized_keys`;
-- creates `/app/golang/PortKeeper` and `/var/lib/portkeeper`;
-- installs the systemd unit at `/etc/systemd/system/portkeeper.service`;
-- installs `/usr/local/sbin/deploy-portkeeper`;
-- grants the `deploy` user passwordless sudo permission for that deployment script only;
-- enables the service, but does not start it yet.
-
-The script does not overwrite an existing `config.yaml`. If one already exists, it sets ownership to `root:portkeeper` and mode `0660` so the service can update it from the admin UI.
-
-## 5. Create and configure the runtime config
-
-Create the runtime configuration from the example:
-
-```sh
-sudo cp configs/config.example.yaml /app/golang/PortKeeper/config.yaml
-sudo chown root:portkeeper /app/golang/PortKeeper/config.yaml
-sudo chmod 0660 /app/golang/PortKeeper/config.yaml
-sudo nano /app/golang/PortKeeper/config.yaml
-```
+## 5. Runtime configuration
 
 Example:
 
@@ -172,7 +117,7 @@ These example networks are not updated automatically. Verify the current
 Anthropic published outbound CIDRs before enabling them and review changes
 as provider address ranges evolve.
 
-**Deployment warning:** the GitHub Actions workflow deploys the binary, not
+**Update warning:** manual updates replace the binary, not
 the VPS `config.yaml`. After deploying the new binary, add the 443 rule
 through the PortKeeper admin UI (which applies the configuration) or edit
 the VPS config and explicitly apply/restart PortKeeper. Verify the
@@ -183,60 +128,49 @@ DROP above the CIDR ACCEPT entries. PortKeeper's INPUT jump is evaluated
 before UFW rules on the documented host, so UFW CIDR allowances alone
 cannot bypass PortKeeper's per-port DROP.
 
-## 7. Configure GitHub Actions
+## 7. Publish a release
 
-In the GitHub repository, open **Settings → Secrets and variables → Actions**.
+Run the PortKeeper Release workflow on main with a new semantic version. Wait for publication in GitHub Releases.
 
-Create these **repository variables**:
+## 8. Manual update
 
-| Name | Value |
-| --- | --- |
-| `VPS_HOST` | Public hostname or IP of the new VPS |
-| `VPS_USER` | `deploy` |
-| `VPS_KNOWN_HOSTS` | Verified SSH host-key line for this VPS |
-
-Create this **repository secret**:
-
-| Name | Value |
-| --- | --- |
-| `VPS_SSH_PRIVATE_KEY` | Full contents of the private key file `portkeeper_deploy` (not the `.pub` file) |
-
-### Obtain and verify the VPS host key
-
-From a trusted workstation, obtain the host-key line:
+Run as root. Set APP to the installed binary directory (check systemctl cat portkeeper). Set BASE to the published release URL.
 
 ```sh
-ssh-keyscan -H YOUR_VPS_HOST
+(
+set -eu
+APP=/apps/golang/PortKeeper
+BASE=https://github.com/ttanga/PortKeeper/releases/latest/download
+case "$(uname -m)" in
+  x86_64) arch=amd64 ;;
+  aarch64|arm64) arch=arm64 ;;
+  *) exit 1 ;;
+esac
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+cd "$tmp"
+asset=portkeeper-linux-$arch.tar.gz
+curl -fsSLO "$BASE/$asset"
+curl -fsSLO "$BASE/checksums.txt"
+grep -F "  $asset" checksums.txt | sha256sum -c -
+tar -xzf "$asset"
+test -x "$APP/portkeeper"
+cp -a "$APP/portkeeper" "$APP/portkeeper.previous"
+install -o root -g portkeeper -m 0755 portkeeper "$APP/portkeeper.new"
+mv -f "$APP/portkeeper.new" "$APP/portkeeper"
+if ! (systemctl restart portkeeper && sleep 2 && systemctl is-active --quiet portkeeper); then
+  mv -f "$APP/portkeeper.previous" "$APP/portkeeper"
+  systemctl restart portkeeper
+  exit 1
+fi
+)
 ```
 
-Before saving it in `VPS_KNOWN_HOSTS`, verify its fingerprint through the VPS provider console or another trusted channel. You can calculate the fingerprint of a key line saved to a file with:
-
-```sh
-ssh-keygen -lf known_hosts_entry
-```
-
-Do not disable SSH host-key checking and do not blindly trust an unverified `ssh-keyscan` result.
-
-The public key supplied to `setup-vps.sh` must match the private key stored in `VPS_SSH_PRIVATE_KEY`.
-
-## 8. Deploy and update
-
-The workflow `.github/workflows/deploy.yml` runs tests and builds on pushes to `main` and `feature/**`; production deployment runs only for `main`. It can also be started manually with **Actions → PortKeeper CI/CD → Run workflow**.
-
-A normal deployment:
-
-1. runs `go test ./...`;
-2. builds a Linux amd64 binary;
-3. uploads the binary to `/tmp/portkeeper-upload`;
-4. runs `sudo /usr/local/sbin/deploy-portkeeper` over SSH;
-5. installs the new binary and restarts the service;
-6. rolls back to the previous binary if the new version does not start.
-
-The workflow deliberately does not copy `config.yaml` or the systemd unit on every application deployment.
+Configuration, credentials and persisted state are not replaced. Inspect service logs after updating.
 
 ### Update the application and set/reset the admin password
 
-Push changes to `main` (or run the workflow manually) to deploy the new binary. After the deployment succeeds, create or reset the local administrator account on the VPS:
+For a new installation, or when intentionally resetting the password, create the administrator on the VPS. This is not required for updates:
 
 ```sh
 sudo /app/golang/PortKeeper/portkeeper -admin-create -admin-user admin
@@ -297,7 +231,7 @@ sudo systemctl start portkeeper
 sudo systemctl status portkeeper --no-pager
 ```
 
-Only restore `state.json` if its unexpired access entries should remain valid on the new server. Otherwise, restore only `config.yaml` and let PortKeeper create a fresh state file. After migration, update `VPS_HOST` and `VPS_KNOWN_HOSTS` in GitHub Actions. If the new VPS uses a different deployment key, also update `VPS_SSH_PRIVATE_KEY` and install the matching public key with the bootstrap script.
+Only restore `state.json` if its unexpired access entries should remain valid on the new server. Otherwise, restore only `config.yaml` and let PortKeeper create a fresh state file. No GitHub deployment credentials are required after migration.
 
 ## 10. API
 
@@ -477,7 +411,7 @@ The firewall action does **not** expose configured target ports to every Interne
 
 The admin UI keeps the main API listener, state-file path and admin listener address read-only. The HTTPS toggle and certificate/key paths are editable in the UI; saving a TLS change validates the certificate and marks that a service restart is required. The main API listener, state-file path and admin listener address remain configurable in `config.yaml`. Saving access rules, TTL and rate limits updates the live service without restarting it.
 
-The React source is in `web/admin`. The CI workflow installs Node.js dependencies, builds the frontend into the embedded assets directory, and then builds the single Go binary. Build locally with:
+The React source is in `web/admin`. The release workflow installs Node.js dependencies, builds the frontend into the embedded assets directory, and then builds the single Go binary. Build locally with:
 
 ```sh
 cd web/admin
