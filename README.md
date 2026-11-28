@@ -313,6 +313,23 @@ The service persists expiration timestamps and restores unexpired entries after 
 
 ## 11. Nginx reverse proxy
 
+By default, PortKeeper ignores X-Real-IP and uses the TCP peer address for API grants, admin current-IP grants/status and rate limiting. To enable forwarding, configure trusted proxy CIDRs in config.yaml:
+
+```yaml
+# Trusted reverse proxies (optional). Empty means ignore X-Real-IP.
+trusted_proxies: []
+# Example for local Nginx (replace the empty list):
+# trusted_proxies:
+#   - "127.0.0.1/32"
+#   - "::1/128"
+```
+
+For local Nginx replace the empty list with the commented example, bind the backend listeners to loopback and restart PortKeeper. Only trust addresses controlled by you; any process able to connect from a trusted address can assert a client IP. Nginx must overwrite X-Real-IP with $remote_addr, never pass the incoming header unchanged. A trusted peer must supply exactly one valid IP header; otherwise the request is rejected. Untrusted peers cannot override their TCP address. The setting is host-managed, not editable through the admin UI.
+
+For future Fail2ban integration, direct connections can be banned on the respective PortKeeper listener. Behind Nginx, bans must instead be enforced at the public proxy listener or at the proxy application layer; a firewall ban on the backend listener cannot match the original client. Shared proxy ports may affect other applications.
+
+
+
 When running behind Nginx, pass the actual client address:
 
 ```nginx

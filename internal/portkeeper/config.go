@@ -16,6 +16,7 @@ type FirewallConfig struct {
 }
 
 type Config struct {
+	TrustedProxies []string `yaml:"trusted_proxies" json:"trusted_proxies"`
 	Firewall FirewallConfig `yaml:"firewall,omitempty" json:"firewall,omitempty"`
 	ListenAddr        string       `yaml:"listen_addr" json:"listen_addr"`
 	PublicBaseURL     string       `yaml:"public_base_url" json:"public_base_url"`
@@ -60,6 +61,11 @@ func ParseConfig(data []byte) (Config, time.Duration, error) {
 }
 
 func ValidateConfig(cfg Config) (Config, time.Duration, error) {
+	for i, cidr := range cfg.TrustedProxies {
+		_, network, err := net.ParseCIDR(strings.TrimSpace(cidr))
+		if err != nil { return Config{}, 0, fmt.Errorf("trusted_proxies[%d] must be a valid CIDR", i) }
+		cfg.TrustedProxies[i] = network.String()
+	}
 	seenInterfaces := map[string]bool{}
 	for _, name := range cfg.Firewall.ProtectedInterfaces {
 		if len(name) == 0 || len(name) > 15 || strings.ContainsAny(name, " \t\r\n+!/:") || name == "lo" {

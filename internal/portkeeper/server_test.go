@@ -45,7 +45,7 @@ func TestRequestIPUsesXRealIP(t *testing.T) {
 	r, _ := http.NewRequest(http.MethodGet, "/guid", nil)
 	r.RemoteAddr = "127.0.0.1:12345"
 	r.Header.Set("X-Real-IP", "198.51.100.25")
-	got, err := requestIP(r)
+	got, err := requestIP(r, []string{"127.0.0.1/32"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,5 +78,28 @@ func TestRateLimiterPerIPAndWindowExpiry(t *testing.T) {
 func TestRetryAfterSecondsRoundsUp(t *testing.T) {
 	if got := retryAfterSeconds(1500 * time.Millisecond); got != 2 {
 		t.Fatalf("retryAfterSeconds() = %d, want 2", got)
+	}
+}
+
+func TestRequestIPTrustPolicy(t *testing.T) {
+	for _, tc := range []struct {
+		peer, header, want string
+		trusted []string
+	}{
+		{"192.0.2.1:1234", "198.51.100.2", "192.0.2.1", nil},
+		{"192.0.2.1:1234", "198.51.100.2", "192.0.2.1", []string{"127.0.0.1/32"}},
+		{"[::1]:1234", "2001:db8::2", "2001:db8::2", []string{"::1/128"}},
+		{"127.0.0.1:1234", "invalid", "", []string{"127.0.0.1/32"}},
+		{"127.0.0.1:1234", "", "", []string{"127.0.0.1/32"}},
+	} {
+		r, _ := http.NewRequest(http.MethodGet, "/", nil)
+		r.RemoteAddr = tc.peer
+		r.Header.Set("X-Real-IP", tc.header)
+		got, err := requestIP(r, tc.trusted)
+		if tc.want == "" {
+			if err == nil { t.Fatal("expected invalid proxy header error") }
+		} else if err != nil || got.String() != tc.want {
+			t.Fatalf("peer %s: got %v, %v; want %s", tc.peer, got, err, tc.want)
+		}
 	}
 }

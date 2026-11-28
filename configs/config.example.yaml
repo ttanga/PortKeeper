@@ -9,6 +9,13 @@ state_file: "/var/lib/portkeeper/state.json"
 rate_limit_requests: 10
 rate_limit_window: "1m"
 
+# Trusted reverse proxies (optional). Empty means ignore X-Real-IP.
+trusted_proxies: []
+# Example for local Nginx (replace the empty list):
+# trusted_proxies:
+#   - "127.0.0.1/32"
+#   - "::1/128"
+
 # Local web administration. The admin UI is served by the same binary.
 # The HTTPS setting applies to both the API and admin listeners.
 # HTTP is the default; enable HTTPS only after installing a readable certificate/key.

@@ -12,6 +12,7 @@ import (
 )
 
 type Server struct {
+	trustedProxies []string
 	guidPorts map[string]uint16
 	rules []AccessRule
 	interfaces []string
@@ -49,6 +50,7 @@ func NewServer(cfg Config, ttl time.Duration, fw Firewall, store StateStore, ent
 	}
 	return &Server{
 		guidPorts: guidPorts,
+		trustedProxies: append([]string(nil), cfg.TrustedProxies...),
 		rules: append([]AccessRule(nil), cfg.Access...),
 		interfaces: append([]string(nil), cfg.Firewall.ProtectedInterfaces...),
 		ttl:       ttl,
@@ -149,6 +151,7 @@ func (s *Server) ApplyConfig(cfg Config, ttl time.Duration) error {
 	}
 
 	s.guidPorts = newGUIDPorts
+	s.trustedProxies = append([]string(nil), cfg.TrustedProxies...)
 	s.rules = append([]AccessRule(nil), cfg.Access...)
 	s.interfaces = append([]string(nil), cfg.Firewall.ProtectedInterfaces...)
 	s.ttl = ttl
@@ -214,14 +217,14 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
-	ip, err := requestIP(r)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	ip, err := requestIP(r, s.trustedProxies)
 	if err != nil {
 		http.Error(w, "invalid remote address", http.StatusBadRequest)
 		return
 	}
 
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	if allowed, retryAfter := s.limiter.Allow(ip.String(), time.Now()); !allowed {
 		w.Header().Set("Retry-After", fmt.Sprintf("%d", retryAfterSeconds(retryAfter)))
 		http.Error(w, "rate limit exceeded", http.StatusTooManyRequests)
@@ -254,13 +257,28 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(AccessResponse{Status: "ok", IP: ip.String(), Port: port, ExpiresIn: int64(s.ttl.Seconds())})
 }
 
-func requestIP(r *http.Request) (net.IP, error) {
-	if forwarded := strings.TrimSpace(r.Header.Get("X-Real-IP")); forwarded != "" {
-		if ip := net.ParseIP(forwarded); ip != nil {
-			return ip, nil
+func (s *Server) clientIP(r *http.Request) (net.IP, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return requestIP(r, s.trustedProxies)
+}
+
+func requestIP(r *http.Request, trustedProxies []string) (net.IP, error) {
+	peer, err := remoteIP(r.RemoteAddr)
+	if err != nil { return nil, err }
+	for _, cidr := range trustedProxies {
+		_, network, err := net.ParseCIDR(cidr)
+		if err == nil && network.Contains(peer) {
+			values := r.Header.Values("X-Real-IP")
+			if len(values) == 1 {
+				if ip := net.ParseIP(strings.TrimSpace(values[0])); ip != nil {
+					return ip, nil
+				}
+			}
+			return nil, errors.New("trusted proxy must provide one valid X-Real-IP")
 		}
 	}
-	return remoteIP(r.RemoteAddr)
+	return peer, nil
 }
 
 func remoteIP(remoteAddr string) (net.IP, error) {

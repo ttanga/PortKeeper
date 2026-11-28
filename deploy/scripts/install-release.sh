@@ -35,6 +35,13 @@ default_ttl: "24h"
 state_file: "/var/lib/portkeeper/state.json"
 rate_limit_requests: 10
 rate_limit_window: "1m"
+
+# Trusted reverse proxies (optional). Empty means ignore X-Real-IP.
+trusted_proxies: []
+# Example for local Nginx (replace the empty list):
+# trusted_proxies:
+#   - "127.0.0.1/32"
+#   - "::1/128"
 admin:
   enabled: true
   listen_addr: "127.0.0.1:8083"

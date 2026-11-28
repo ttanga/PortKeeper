@@ -186,8 +186,12 @@ func NewAdminHandler(configPath string, service *Server) (http.Handler, error) {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		ip, err := remoteIP(r.RemoteAddr)
-		if err == nil {
+		ip, err := service.clientIP(r)
+		if err != nil {
+			http.Error(w, "invalid remote address", http.StatusBadRequest)
+			return
+		}
+		{
 			if allowed, retry := loginLimiter.Allow(ip.String(), time.Now()); !allowed {
 				w.Header().Set("Retry-After", strconv.Itoa(retryAfterSeconds(retry)))
 				http.Error(w, "too many login attempts", http.StatusTooManyRequests)
@@ -301,6 +305,7 @@ func (c *adminController) configHandler(w http.ResponseWriter, r *http.Request) 
 		}
 		// Listener, state storage and admin transport are host-level settings.
 		next.ListenAddr = current.ListenAddr
+		next.TrustedProxies = current.TrustedProxies
 		next.StateFile = current.StateFile
 		next.Admin.Enabled = current.Admin.Enabled
 		next.Admin.ListenAddr = current.Admin.ListenAddr
@@ -394,8 +399,8 @@ func (c *adminController) grantCurrentIPHandler(w http.ResponseWriter, r *http.R
 		http.Error(w, "invalid port", http.StatusBadRequest)
 		return
 	}
-	// Trust only the TCP peer address, never client-supplied forwarding headers.
-	ip, err := remoteIP(r.RemoteAddr)
+	// Resolve the client using the configured trusted proxy policy.
+	ip, err := c.service.clientIP(r)
 	if err != nil {
 		http.Error(w, "unable to determine client IP", http.StatusBadRequest)
 		return
@@ -422,8 +427,8 @@ func (c *adminController) currentIPStatusHandler(w http.ResponseWriter, r *http.
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	// Use the TCP peer, not untrusted X-Forwarded-For / X-Real-IP.
-	ip, err := remoteIP(r.RemoteAddr)
+	// Resolve the client using the configured trusted proxy policy.
+	ip, err := c.service.clientIP(r)
 	if err != nil {
 		http.Error(w, "unable to determine client IP", http.StatusBadRequest)
 		return
