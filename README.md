@@ -38,6 +38,13 @@ state_file: "/var/lib/portkeeper/state.json"
 rate_limit_requests: 10
 rate_limit_window: "1m"
 
+# Optional trusted reverse proxy CIDRs. Empty disables X-Real-IP trust.
+trusted_proxies: []
+# For local Nginx, replace the empty list with:
+# trusted_proxies:
+#   - "127.0.0.1/32"
+#   - "::1/128"
+
 access:
   - guid: "REPLACE-WITH-A-UNIQUE-GUID"
     port: 8080
@@ -52,6 +59,7 @@ Configure the following:
 - `default_ttl` — how long an IP remains allowed after a successful request.
 - `state_file` — persistent state file. Keep it under `/var/lib/portkeeper`.
 - `rate_limit_requests` and `rate_limit_window` — per-source-IP sliding-window rate limit.
+- `trusted_proxies` — CIDR list of trusted reverse proxies (IPv4/IPv6). Default `[]`: ignore `X-Real-IP` and use the TCP peer address. For local Nginx, use `127.0.0.1/32` and/or `::1/128` as appropriate, and configure `proxy_set_header X-Real-IP $remote_addr;` in Nginx. Only configured peers can supply the client IP; a missing or invalid header from a trusted peer is rejected. The resolved IP is used for access grants and rate limiting, including admin login. Leave the list empty for direct connections. Editable in Administration → Settings → Trusted proxies; changes saved there apply immediately. See section 11 for security considerations.
 - `access` — each GUID maps to the TCP port that should be temporarily opened. Replace every example GUID with a unique, unguessable value.
 
 Do not commit the real `config.yaml` or its GUIDs to Git. The repository contains only the example configuration.
