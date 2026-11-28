@@ -180,6 +180,7 @@ func NewAdminHandler(configPath string, service *Server) (http.Handler, error) {
 	controller := &adminController{configPath: configPath, service: service}
 	sessions := &adminSessions{entries: make(map[string]time.Time)}
 	loginLimiter := NewRateLimiter(5, time.Minute)
+	failures := newLoginFailures()
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/login", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost || !validBrowserMutation(r) {
@@ -189,6 +190,11 @@ func NewAdminHandler(configPath string, service *Server) (http.Handler, error) {
 		ip, err := service.clientIP(r)
 		if err != nil {
 			http.Error(w, "invalid remote address", http.StatusBadRequest)
+			return
+		}
+		if retry := failures.remaining(ip.String(), time.Now()); retry > 0 {
+			w.Header().Set("Retry-After", strconv.Itoa(retryAfterSeconds(retry)))
+			http.Error(w, "login temporarily blocked", http.StatusTooManyRequests)
 			return
 		}
 		{
@@ -209,7 +215,13 @@ func NewAdminHandler(configPath string, service *Server) (http.Handler, error) {
 		}
 		candidate := derivePassword([]byte(input.Password), salt, passwordIterations)
 		if subtle.ConstantTimeCompare(candidate, hash) != 1 || subtle.ConstantTimeCompare([]byte(input.Username), []byte(creds.Username)) != 1 {
+			failures.record(ip.String(), time.Now())
 			http.Error(w, "invalid username or password", http.StatusUnauthorized)
+			return
+		}
+		if retry := failures.success(ip.String(), time.Now()); retry > 0 {
+			w.Header().Set("Retry-After", strconv.Itoa(retryAfterSeconds(retry)))
+			http.Error(w, "login temporarily blocked", http.StatusTooManyRequests)
 			return
 		}
 		token, expires := createSession(creds.Username, secret)

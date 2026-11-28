@@ -520,3 +520,7 @@ docker run --rm --network container:modcrm-api-1 \\
 ````
 
 Expected: HTTP 401 without the webhook secret (not a TCP timeout). Then run the CRM Telegram diagnostics to verify authenticated access. Do not add internal Docker CIDRs to PortKeeper's external client allowlist.
+
+### Admin login protection
+
+Login requests are limited to five per IP per sliding minute. Five invalid credential submissions within five minutes block login for that IP for ten minutes. Successful login clears failures; malformed requests and HTTP 429 responses do not count as credential failures. Active blocks return HTTP 429 with Retry-After. Counters are in memory and reset on service restart. The GUID API limiter is unchanged. No Fail2ban dependency is required.
