@@ -189,9 +189,13 @@ class _EnrollmentDialogState extends State<EnrollmentDialog> {
         const SizedBox(height: 16),
         const Text('SSH authentication'),
         SegmentedButton<bool>(
+          showSelectedIcon: false,
+          style: const ButtonStyle(
+            padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 8)),
+          ),
           segments: const [
-            ButtonSegment(value: false, label: Text('Password')),
-            ButtonSegment(value: true, label: Text('SSH key')),
+            ButtonSegment(value: false, label: Text('Password', maxLines: 1, softWrap: false)),
+            ButtonSegment(value: true, label: Text('SSH key', maxLines: 1, softWrap: false)),
           ],
           selected: {useKey},
           onSelectionChanged: (selection) => setState(() {
