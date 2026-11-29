@@ -130,6 +130,120 @@ class _InputDialogState extends State<InputDialog> {
   );
 }
 
+class EnrollmentDialog extends StatefulWidget {
+  const EnrollmentDialog({super.key, required this.install});
+  final bool install;
+
+  @override
+  State<EnrollmentDialog> createState() => _EnrollmentDialogState();
+}
+
+class _EnrollmentDialogState extends State<EnrollmentDialog> {
+  final fields = List.generate(11, (i) => TextEditingController(
+    text: i == 3 ? '22' : i == 4 ? 'root' : '',
+  ));
+  bool useKey = false;
+  bool showPassword = false;
+
+  @override
+  void dispose() {
+    for (final field in fields) {
+      field.dispose();
+    }
+    super.dispose();
+  }
+
+  Widget field(int index, String label, {
+    String? hint,
+    String? helper,
+    bool secret = false,
+    int lines = 1,
+    Widget? suffix,
+  }) => TextField(
+    controller: fields[index],
+    obscureText: secret,
+    maxLines: lines,
+    autocorrect: false,
+    enableSuggestions: false,
+    decoration: InputDecoration(
+      labelText: label,
+      hintText: hint,
+      helperText: helper,
+      helperMaxLines: 3,
+      suffixIcon: suffix,
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(widget.install ? 'Install and enroll' : 'Enroll existing server'),
+    scrollable: true,
+    content: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        field(0, 'Server name', hint: 'My VPS'),
+        field(2, 'SSH host', hint: 'server.example.com'),
+        field(3, 'SSH port'),
+        field(4, 'SSH username'),
+        const SizedBox(height: 16),
+        const Text('SSH authentication'),
+        SegmentedButton<bool>(
+          segments: const [
+            ButtonSegment(value: false, label: Text('Password')),
+            ButtonSegment(value: true, label: Text('SSH key')),
+          ],
+          selected: {useKey},
+          onSelectionChanged: (selection) => setState(() {
+            useKey = selection.single;
+            if (useKey) {
+              fields[6].clear();
+            } else {
+              fields[7].clear();
+              fields[8].clear();
+            }
+          }),
+        ),
+        if (!useKey)
+          field(6, 'SSH password', secret: !showPassword,
+            suffix: IconButton(
+              tooltip: showPassword ? 'Hide password' : 'Show password',
+              icon: Icon(showPassword ? Icons.visibility_off : Icons.visibility),
+              onPressed: () => setState(() => showPassword = !showPassword),
+            ),
+          )
+        else ...[
+          field(7, 'SSH private key (PEM)', lines: 3),
+          field(8, 'Key passphrase (optional)', secret: true),
+        ],
+        const SizedBox(height: 16),
+        field(1, 'PortKeeper HTTPS address',
+          hint: 'https://server.example.com:8083',
+          helper: 'HTTPS address of the PortKeeper admin API, not the SSH address.'),
+        const SizedBox(height: 12),
+        field(5, 'Verified SSH host fingerprint',
+          hint: 'SHA256:...',
+          helper: 'Verify independently on the server before connecting.'),
+        if (widget.install) ...[
+          field(9, 'Pinned stable release tag'),
+          field(10, 'Verified installer SHA256'),
+          const Text('Provision the release trust key before installing.'),
+        ],
+      ],
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Cancel'),
+      ),
+      FilledButton(
+        onPressed: () => Navigator.pop(context, fields.map((c) => c.text).toList()),
+        child: const Text('Continue'),
+      ),
+    ],
+  );
+}
+
 class Home extends StatefulWidget {
   const Home({super.key});
   @override
@@ -167,25 +281,9 @@ class _HomeState extends State<Home> {
   }
 
   Future<void> add(bool install) async {
-    final values = await ask(
-      context,
-      install ? 'Install and enroll' : 'Enroll an existing server',
-      [
-        const Input('Server name'),
-        const Input('Admin HTTPS origin'),
-        const Input('SSH hostname or address'),
-        const Input('SSH port', value: '22'),
-        const Input('Authorized SSH user', value: 'root'),
-        const Input('Verified SSH SHA256 fingerprint'),
-        const Input('SSH password', secret: true),
-        const Input('Or SSH private key (PEM)', lines: 3),
-        const Input('SSH key passphrase', secret: true),
-        if (install) const Input('Pinned stable release tag'),
-        if (install) const Input('Verified installer SHA256'),
-      ],
-      message: install
-          ? 'Provision the release trust key first. The SSH certificate option enables a new admin HTTPS listener on the specified port and pins its certificate. Use an admin port you intend to expose. Platform CA mode requires host-side HTTPS setup.'
-          : 'Verify the host fingerprint out of band. SSH credentials are held for the current enrollment only.',
+    final values = await showDialog<List<String>>(
+      context: context,
+      builder: (_) => EnrollmentDialog(install: install),
     );
     if (values == null || !mounted) return;
     final pin = await showDialog<bool>(
