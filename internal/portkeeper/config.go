@@ -86,7 +86,7 @@ func ValidateConfig(cfg Config) (Config, time.Duration, error) {
 		seenInterfaces[name] = true
 	}
 	if cfg.ListenAddr == "" {
-		cfg.ListenAddr = ":8787"
+		cfg.ListenAddr = ":8082"
 	}
 	cfg.PublicBaseURL = strings.TrimRight(strings.TrimSpace(cfg.PublicBaseURL), "/")
 	if cfg.PublicBaseURL != "" {
