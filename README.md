@@ -33,8 +33,8 @@ Edit /apps/golang/PortKeeper/config.yaml. Both listeners default to loopback; co
 Example:
 
 ```yaml
-listen_addr: "0.0.0.0:8787"
-public_base_url: "https://portkeeper.example.com:8787"
+listen_addr: "0.0.0.0:8082"
+public_base_url: "https://portkeeper.example.com:8082"
 default_ttl: "24h"
 state_file: "/var/lib/portkeeper/state.json"
 
@@ -57,8 +57,8 @@ access:
 
 Configure the following:
 
-- `listen_addr` — HTTP address and port for the API. Use `0.0.0.0:8787` to listen on all IPv4 interfaces. If the API should only be reached through a local reverse proxy, use `127.0.0.1:8787` instead.
-- `public_base_url` — externally reachable API base URL used by the admin UI to generate `GET /<GUID>` links. Include the public scheme, hostname and external port if non-standard, e.g. `https://portkeeper.example.com:8787`. Do not include a path, query, fragment or trailing slash. If omitted, the copy-link buttons remain unavailable.
+- `listen_addr` — HTTP address and port for the API. Use `0.0.0.0:8082` to listen on all IPv4 interfaces. If the API should only be reached through a local reverse proxy, use `127.0.0.1:8082` instead.
+- `public_base_url` — externally reachable API base URL used by the admin UI to generate `GET /<GUID>` links. Include the public scheme, hostname and external port if non-standard, e.g. `https://portkeeper.example.com:8082`. Do not include a path, query, fragment or trailing slash. If omitted, the copy-link buttons remain unavailable.
 - `default_ttl` — how long an IP remains allowed after a successful request.
 - `state_file` — persistent state file. Keep it under `/var/lib/portkeeper`.
 - `rate_limit_requests` and `rate_limit_window` — per-source-IP sliding-window rate limit.
@@ -85,15 +85,15 @@ It should show user `portkeeper` and both `CAP_NET_ADMIN` and `CAP_NET_RAW`.
 
 ## 6. Network and firewall configuration
 
-At the VPS provider level, allow inbound SSH (normally TCP 22) and the configured PortKeeper API listener port (TCP 8787 in the example) if the API is intended to be reachable directly from the Internet.
+At the VPS provider level, allow inbound SSH (normally TCP 22) and the configured PortKeeper API listener port (TCP 8082 in the example) if the API is intended to be reachable directly from the Internet.
 
-If UFW is enabled, check its current rules before changing them. For a directly exposed API listener on port 8787, the corresponding UFW rule is:
+If UFW is enabled, check its current rules before changing them. For a directly exposed API listener on port 8082, the corresponding UFW rule is:
 
 ```sh
-sudo ufw allow 8787/tcp
+sudo ufw allow 8082/tcp
 ```
 
-If using Nginx as a reverse proxy, the application can listen on `127.0.0.1:8787`; expose the Nginx listener instead.
+If using Nginx as a reverse proxy, the application can listen on `127.0.0.1:8082`; expose the Nginx listener instead.
 
 PortKeeper manages its own `PORTKEEPER` iptables/ip6tables chains and ipset sets for the configured target ports. Do not add permanent broad allow rules for those target ports: that could defeat the purpose of temporary access. If UFW or another firewall manager is active, verify the actual packet path and rules on the new VPS before relying on the service.
 
@@ -254,12 +254,12 @@ When running behind Nginx, pass the actual client address:
 
 ```nginx
 location / {
-    proxy_pass http://127.0.0.1:8787;
+    proxy_pass http://127.0.0.1:8082;
     proxy_set_header X-Real-IP $remote_addr;
 }
 ```
 
-The application listener can then be bound to `127.0.0.1:8787`, rather than exposed directly.
+The application listener can then be bound to `127.0.0.1:8082`, rather than exposed directly.
 
 ## 12. Build and test manually
 
@@ -361,7 +361,7 @@ Open `http://YOUR_VPS_HOST:8083/` in a browser. **Plain HTTP is not safe for an 
 
 ### Enable HTTPS for both API and admin
 
-The existing `admin.https`, `admin.tls_cert_file` and `admin.tls_key_file` settings now apply to both listeners, even when the admin listener is disabled. When enabling HTTPS, set `public_base_url` to the HTTPS API origin (for example `https://datapasa.top:8787`) and update any existing HTTP clients. Restart the service to apply TLS changes. Existing reverse proxies must use HTTPS upstream when native TLS is enabled.
+The existing `admin.https`, `admin.tls_cert_file` and `admin.tls_key_file` settings now apply to both listeners, even when the admin listener is disabled. When enabling HTTPS, set `public_base_url` to the HTTPS API origin (for example `https://datapasa.top:8082`) and update any existing HTTP clients. Restart the service to apply TLS changes. Existing reverse proxies must use HTTPS upstream when native TLS is enabled.
 
 Install a certificate and private key readable by the `portkeeper` group. For Let's Encrypt, copy the current files into a dedicated directory (renewal automation must refresh these copies):
 
