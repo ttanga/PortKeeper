@@ -44,14 +44,14 @@ if ! grep -qxF "$DEPLOY_PUBLIC_KEY" /home/deploy/.ssh/authorized_keys; then
 fi
 
 install -d -o root -g portkeeper -m 0750 /app/golang/PortKeeper
-install -d -o root -g portkeeper -m 0750 /var/lib/portkeeper
+install -d -o portkeeper -g portkeeper -m 0750 /var/lib/portkeeper /var/lib/portkeeper/config
 install -o root -g portkeeper -m 0640 \
   "$PROJECT_ROOT/configs/config.example.yaml" \
   /app/golang/PortKeeper/config.example.yaml
 
-if [[ -f /app/golang/PortKeeper/config.yaml ]]; then
-  chown root:portkeeper /app/golang/PortKeeper/config.yaml
-  chmod 0660 /app/golang/PortKeeper/config.yaml
+managed_config=/var/lib/portkeeper/config/config.yaml
+if [[ ! -e "$managed_config" && -f /app/golang/PortKeeper/config.yaml && ! -L /app/golang/PortKeeper/config.yaml ]]; then
+  install -o portkeeper -g portkeeper -m 0640 /app/golang/PortKeeper/config.yaml "$managed_config"
 fi
 
 install -o root -g root -m 0644 \
@@ -73,8 +73,8 @@ systemctl enable portkeeper
 
 echo
 echo "Initial VPS setup completed."
-echo "Create /app/golang/PortKeeper/config.yaml using config.example.yaml as a template."
-echo "Set config.yaml ownership to root:portkeeper and mode 0660 so the admin API can update it."
+echo "Review the managed configuration with vi $managed_config. Use the example as a template for a fresh install."
+echo "The PortKeeper service account must own the managed config directory and file."
 echo "Create the admin account with: printf '%s\\n' 'PASSWORD' | portkeeper -admin-create -admin-user admin"
 echo "Open TCP 8083 in the provider firewall and UFW if the admin UI should be public."
 echo "IMPORTANT: replace example GUIDs and choose ports carefully before starting PortKeeper."

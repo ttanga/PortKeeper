@@ -1,0 +1,219 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+[[ $EUID == 0 ]] || exit 1
+root=/var/lib/portkeeper-update
+status=$root/status
+job=$root/work
+state=/var/lib/portkeeper
+health=/run/portkeeper/health.sock
+trust=/etc/portkeeper/release-trust.pem
+base=https://github.com/ttanga/PortKeeper/releases
+install_root=$(cat /etc/portkeeper/install-root)
+case "$install_root" in /app/golang/PortKeeper|/apps/golang/PortKeeper) ;; *) exit 1;; esac
+case "$(uname -m)" in x86_64) arch=amd64;; aarch64|arm64) arch=arm64;; *) exit 1;; esac
+asset=portkeeper-linux-$arch.tar.gz
+verify_arch() {
+  local expected signature machine
+  case "$arch" in amd64) expected='62 0';; arm64) expected='183 0';; esac
+  signature=$(od -An -tu1 -N6 -- "$1" | xargs)
+  machine=$(od -An -tu1 -j18 -N2 -- "$1" | xargs)
+  [[ "$signature" == '127 69 76 70 2 1' && "$machine" == "$expected" ]]
+}
+exec 9>/run/lock/portkeeper-install.lock
+flock -n 9 || exit 1
+
+updater_status() {
+  local phase=$1 message=$2 escaped=$notes
+  escaped=${escaped//\\/\\\\}
+  escaped=${escaped//\"/\\\"}
+  escaped=${escaped//$'\n'/\\n}
+  printf '{"phase":"%s","installed":"%s","available":"%s","message":"%s","notes":"%s","time":"%s"}\n' \
+    "$phase" "$installed" "$available" "$message" "$escaped" "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" > "$status/.current"
+  chmod 0644 "$status/.current"
+  mv -fT "$status/.current" "$status/current.json"
+  case "$phase" in
+    current|available|succeeded|failed|rolled_back)
+      local next=$status/.history
+      {
+        printf '['
+        if [[ -s "$status/history.json" ]]; then
+          prior=$(sed '1d;$d' "$status/history.json" | tail -n 20 | sed 's/,$//')
+          while IFS= read -r line; do
+            [[ -z "$line" ]] || printf '\n%s,' "$line"
+          done <<< "$prior"
+        fi
+        printf '\n'
+        cat "$status/current.json"
+        printf ']\n'
+      } > "$next"
+      chmod 0644 "$next"
+      mv -fT "$next" "$status/history.json"
+      ;;
+  esac
+}
+
+request() {
+  curl -q --proto '=https' --proto-redir '=https' --connect-timeout 8 --max-time 90 \
+    --fail --silent --show-error --location --max-redirs 5 "$@"
+}
+
+running_version() {
+  curl -q --unix-socket "$health" --max-time 3 --noproxy '*' --fail --silent http://localhost/health
+}
+
+healthy() {
+  local want=$1
+  for _ in {1..15}; do
+    if systemctl is-active --quiet portkeeper.service && [[ "$(running_version || true)" == "$want" ]]; then
+      return 0
+    fi
+    sleep 1
+  done
+  return 1
+}
+
+rollback() {
+  updater_status recovering 'Restoring the previous binary and persistent data.'
+  if ! systemctl stop portkeeper.service; then
+    updater_status failed 'Rollback could not stop the service.'
+    return 1
+  fi
+  install -o root -g portkeeper -m 0755 "$job/backup/portkeeper" "$install_root/.rollback"
+  mv -fT "$install_root/.rollback" "$install_root/portkeeper"
+  if [[ "$(cat "$job/interrupted")" == replaced ]]; then
+    if ! runuser -u portkeeper -- tar -xpf - -C "$state" < "$job/backup/state.tar"; then
+      updater_status failed 'Rollback could not restore persistent data.'
+      return 1
+    fi
+  fi
+  if systemctl start portkeeper.service && healthy "$installed"; then
+    rm -f "$job/interrupted"
+    updater_status rolled_back 'The previous version was restored and passed local health checks.'
+  else
+    updater_status failed 'Rollback requires operator recovery.'
+    return 1
+  fi
+}
+
+complete_install() {
+  installed=$available
+  updater_status succeeded 'The new version started and passed local health checks.'
+  sync -f "$status"
+  rm -f "$job/interrupted"
+}
+
+installed=$(running_version || true)
+[[ "$installed" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || installed=
+available=
+notes=
+if [[ -f "$job/interrupted" ]]; then
+  if [[ "$(cat "$job/interrupted")" == committed ]]; then
+    available=$(cat "$job/backup/target-version")
+    [[ "$available" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+    complete_install
+  else
+    installed=$(cat "$job/backup/version")
+    rollback
+  fi
+  exit
+fi
+incoming=$root/requests/request
+if [[ ! -e "$incoming" && ! -L "$incoming" ]]; then
+  if grep -Eq '"phase":"(checking|installing|recovering)"' "$status/current.json"; then
+    updater_status failed 'An interrupted operation did not change the running release.'
+  fi
+  exit 0
+fi
+# Leave the public request present during phase setup so concurrent submissions
+# see either one queued request or an active operation.
+updater_status checking 'Fetching and verifying the stable release manifest.'
+mv -fT -- "$incoming" "$job/request"
+if [[ -L "$job/request" || ! -f "$job/request" ]] || [[ $(stat -c '%s' "$job/request") -gt 128 ]]; then
+  updater_status failed 'Malformed update request.'
+  exit 1
+fi
+IFS= read -r intent < "$job/request"
+rm -f "$job/request"
+if [[ $intent != check && ! $intent =~ ^start\ v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  updater_status failed 'Malformed update request.'
+  exit 1
+fi
+
+finish() {
+  local result=$?
+  if (( result != 0 )); then
+    if [[ -f "$job/interrupted" && "$(cat "$job/interrupted")" != committed ]]; then
+      rollback || true
+    elif [[ ! -f "$job/interrupted" ]]; then
+      updater_status failed 'Release verification or preparation failed.'
+    fi
+  fi
+  if [[ -n "${scratch:-}" ]]; then rm -rf -- "$scratch"; fi
+}
+trap finish EXIT
+[[ -n "$installed" && -f "$trust" && ! -L "$trust" && $(stat -c %u "$trust") == 0 ]]
+(( (8#$(stat -c %a "$trust") & 022) == 0 ))
+scratch=$(mktemp -d "$job/download.XXXXXXXX")
+trap 'exit 1' TERM INT
+tag_url=$(request -o /dev/null -w '%{url_effective}' "$base/latest")
+[[ "$tag_url" == "$base/tag/"* ]]
+available=${tag_url#"$base/tag/"}
+if [[ ! $available =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  available=
+  exit 1
+fi
+download=$base/download/$available
+request "$download/checksums.txt" --max-filesize 32768 -o "$scratch/checksums.txt"
+request "$download/checksums.txt.sig" --max-filesize 8192 -o "$scratch/checksums.txt.sig"
+openssl dgst -sha256 -verify "$trust" -signature "$scratch/checksums.txt.sig" "$scratch/checksums.txt" >/dev/null
+# The signed manifest binds version as well as checksums and architecture.
+grep -Fxq "# version $available" "$scratch/checksums.txt"
+hash=$(awk -v asset="$asset" '$2 == asset {print $1}' "$scratch/checksums.txt")
+[[ "$hash" =~ ^[0-9a-f]{64}$ ]]
+notes_hash=$(awk '$2 == "release-notes.txt" {print $1}' "$scratch/checksums.txt")
+if [[ -n "$notes_hash" ]]; then
+  [[ "$notes_hash" =~ ^[0-9a-f]{64}$ ]]
+  request "$download/release-notes.txt" --max-filesize 16384 -o "$scratch/release-notes.txt"
+  (cd "$scratch" && printf '%s  release-notes.txt\n' "$notes_hash" | sha256sum -c --strict -)
+  notes=$(LC_ALL=C tr -cd '\12\40-\176' < "$scratch/release-notes.txt")
+fi
+if [[ "$available" == "$installed" || "$(printf '%s\n' "$installed" "$available" | sort -V | tail -1)" != "$available" ]]; then
+  updater_status current 'The installed version already meets or exceeds the stable release.'
+  exit
+fi
+if [[ "$intent" == check ]]; then
+  updater_status available 'A newer stable release has a valid signed manifest.'
+  exit
+fi
+[[ "$intent" == "start $available" ]]
+request "$download/$asset" --max-filesize 67108864 -o "$scratch/$asset"
+(cd "$scratch" && printf '%s  %s\n' "$hash" "$asset" | sha256sum -c --strict -)
+# Extract only the named binary as bytes, without applying archive metadata.
+tar -xOzf "$scratch/$asset" portkeeper > "$scratch/portkeeper"
+verify_arch "$scratch/portkeeper"
+updater_status installing 'Taking a backup and installing the verified binary.'
+mkdir -p "$job/backup"
+rm -f "$job/backup/state.tar"
+install -m 0755 "$install_root/portkeeper" "$job/backup/portkeeper"
+printf '%s\n' "$installed" > "$job/backup/version"
+printf '%s\n' "$available" > "$job/backup/target-version"
+printf 'preparing\n' > "$job/interrupted"
+sync -f "$job"
+systemctl stop portkeeper.service
+# Archive as the service user so file traversal has no root privileges.
+# The worker leaves the root-owned browser credentials in place.
+runuser -u portkeeper -- tar --one-file-system --exclude='./admin.json' -cpf - -C "$state" . > "$job/backup/state.tar"
+printf 'replaced\n' > "$job/interrupted.new"
+mv -fT "$job/interrupted.new" "$job/interrupted"
+sync -f "$job"
+install -o root -g portkeeper -m 0755 "$scratch/portkeeper" "$install_root/.portkeeper-new"
+mv -fT "$install_root/.portkeeper-new" "$install_root/portkeeper"
+systemctl start portkeeper.service
+healthy "$available"
+sync -f "$install_root"
+sync -f "$state"
+printf 'committed\n' > "$job/interrupted.new"
+mv -fT "$job/interrupted.new" "$job/interrupted"
+sync -f "$job"
+complete_install

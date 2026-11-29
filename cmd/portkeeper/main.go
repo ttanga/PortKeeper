@@ -21,6 +21,7 @@ import (
 	"unsafe"
 
 	"github.com/ttanga/PortKeeper/internal/portkeeper"
+	"gopkg.in/yaml.v3"
 )
 
 func main() {
@@ -36,6 +37,7 @@ func main() {
 	deviceKey := flag.String("device-key", "", "base64url P-256 device public key in SPKI format")
 	deviceID := flag.String("device-id", "", "administrator device ID")
 	managedState := flag.Bool("managed-state-check", false, "confirm the supported managed state layout")
+	migrateConfig := flag.Bool("managed-migrate-config", false, "emit a v2 configuration for a supported managed state layout")
 	healthSocket := flag.String("health-socket", "", "optional local management health socket")
 	flag.Parse()
 
@@ -62,11 +64,18 @@ func main() {
 		}
 		return
 	}
-	if *managedState {
+	if *managedState || *migrateConfig {
 		if cfg.StateFile != "/var/lib/portkeeper/state.json" {
 			log.Fatal("unsupported managed state path")
 		}
-		fmt.Println("managed")
+		if *migrateConfig {
+			cfg.Version = 2
+			if err := yaml.NewEncoder(os.Stdout).Encode(cfg); err != nil {
+				log.Fatal("could not emit managed configuration")
+			}
+		} else {
+			fmt.Println("managed")
+		}
 		return
 	}
 	if *bootstrapInfo {

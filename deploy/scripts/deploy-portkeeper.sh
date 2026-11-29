@@ -17,8 +17,8 @@ if [[ ! -f "$BINARY_SOURCE" || -L "$BINARY_SOURCE" ]]; then
   exit 1
 fi
 
-if [[ ! -s /app/golang/PortKeeper/config.yaml ]]; then
-  echo "Missing runtime config: /app/golang/PortKeeper/config.yaml" >&2
+if [[ ! -s /var/lib/portkeeper/config/config.yaml && ! -s /app/golang/PortKeeper/config.yaml ]]; then
+  echo "Missing PortKeeper runtime configuration." >&2
   exit 1
 fi
 

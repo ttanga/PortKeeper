@@ -1,0 +1,10 @@
+[Unit]
+Description=Recover interrupted PortKeeper updater operations
+
+[Timer]
+OnBootSec=1min
+OnUnitInactiveSec=1min
+Unit=portkeeper-update.service
+
+[Install]
+WantedBy=timers.target

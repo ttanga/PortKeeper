@@ -1,0 +1,9 @@
+[Unit]
+Description=Watch for explicit PortKeeper release update requests
+
+[Path]
+PathExists=/var/lib/portkeeper-update/requests/request
+Unit=portkeeper-update.service
+
+[Install]
+WantedBy=multi-user.target

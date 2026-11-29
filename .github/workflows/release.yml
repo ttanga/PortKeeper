@@ -18,7 +18,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: npm install --no-audit --no-fund && npm run build
+      - run: npm ci --ignore-scripts --no-audit --no-fund && npm run build
         working-directory: web/admin
       - uses: actions/setup-go@v5
         with:
@@ -27,21 +27,32 @@ jobs:
       - name: Package
         env:
           TAG: ${{ inputs.version || github.ref_name }}
+          RELEASE_SIGNING_KEY: ${{ secrets.PORTKEEPER_RELEASE_SIGNING_KEY }}
         run: |
           set -euo pipefail
           TAG="v${TAG#v}"
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Invalid release version: $TAG"; exit 1; }
           mkdir -p dist stage
-          cp configs/config.example.yaml deploy/systemd/portkeeper.service stage/
+          cp configs/config.example.yaml deploy/systemd/portkeeper.service deploy/systemd/portkeeper-update.* stage/
+          cp deploy/scripts/update-release.sh stage/portkeeper-update
+          bash -n stage/portkeeper-update
           for arch in amd64 arm64; do
-            CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -ldflags="-s -w" -o stage/portkeeper ./cmd/portkeeper
-            tar -czf "dist/portkeeper-linux-$arch.tar.gz" -C stage portkeeper config.example.yaml portkeeper.service
+            CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -ldflags="-s -w -X github.com/ttanga/PortKeeper/internal/portkeeper.BuildVersion=$TAG" -o stage/portkeeper ./cmd/portkeeper
+            tar -czf "dist/portkeeper-linux-$arch.tar.gz" -C stage portkeeper config.example.yaml portkeeper.service portkeeper-update portkeeper-update.service portkeeper-update.path portkeeper-update.timer
           done
           sed "s/@RELEASE_TAG@/$TAG/g" deploy/scripts/install-release.sh > dist/install.sh
           chmod +x dist/install.sh
           bash -n dist/install.sh
+          cp docs/mobile-v2/RELEASE_NOTES.md dist/release-notes.txt
           cd dist
-          sha256sum portkeeper-linux-*.tar.gz install.sh > checksums.txt
+          printf '# version %s\n' "$TAG" > checksums.txt
+          sha256sum portkeeper-linux-*.tar.gz install.sh release-notes.txt >> checksums.txt
+          test -n "$RELEASE_SIGNING_KEY"
+          key_file=$(mktemp)
+          trap 'rm -f "$key_file"' EXIT
+          chmod 0600 "$key_file"
+          printf '%s\n' "$RELEASE_SIGNING_KEY" > "$key_file"
+          openssl dgst -sha256 -sign "$key_file" -out checksums.txt.sig checksums.txt
       - uses: actions/upload-artifact@v4
         with:
           name: portkeeper-release

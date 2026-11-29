@@ -1,108 +1,177 @@
 #!/usr/bin/env bash
 set -euo pipefail
-[[ $EUID == 0 ]] || { echo "Run as root"; exit 1; }
+umask 077
+[[ $EUID == 0 ]] || { echo "Run as root." >&2; exit 1; }
+release_tag='@RELEASE_TAG@'
+[[ "$release_tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Use install.sh from a pinned release." >&2; exit 1; }
 case "$(uname -m)" in
   x86_64) arch=amd64 ;;
   aarch64|arm64) arch=arm64 ;;
-  *) echo "Unsupported architecture"; exit 1 ;;
+  *) echo "Unsupported architecture." >&2; exit 1 ;;
 esac
-release_tag='@RELEASE_TAG@'
-[[ "$release_tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Use install.sh from a published release." >&2; exit 1; }
+trust=/etc/portkeeper/release-trust.pem
+[[ -f "$trust" && ! -L "$trust" && $(stat -c %u "$trust") == 0 ]] &&
+  (( (8#$(stat -c %a "$trust") & 022) == 0 )) || {
+  echo "Provision the trusted release public key at $trust first." >&2; exit 1;
+}
+for program in curl openssl sha256sum iptables ip6tables ipset flock systemctl runuser od tar; do
+  command -v "$program" >/dev/null || { echo "Install the missing Linux prerequisite $program first." >&2; exit 1; }
+done
 app=/apps/golang/PortKeeper
 legacy=/app/golang/PortKeeper
+state=/var/lib/portkeeper
+updater=/var/lib/portkeeper-update
+config=$state/config/config.yaml
+unit=/etc/systemd/system/portkeeper.service
 mode=install
 exec 9>/run/lock/portkeeper-install.lock
-flock -n 9 || { echo "Another PortKeeper installation/update is running." >&2; exit 1; }
+flock -n 9 || { echo "Another PortKeeper installation or update is running." >&2; exit 1; }
 load_state=$(systemctl show portkeeper.service -p LoadState --value)
 if [[ "$load_state" == loaded ]]; then
   exec_start=$(systemctl show portkeeper.service -p ExecStart --value)
   case "$exec_start" in
     *"path=$app/portkeeper ;"*) ;;
     *"path=$legacy/portkeeper ;"*) app=$legacy ;;
-    *) echo "Unsupported PortKeeper ExecStart; refusing to modify installation." >&2; exit 1 ;;
+    *) echo "Unsupported PortKeeper ExecStart." >&2; exit 1 ;;
   esac
-  [[ -f "$app/portkeeper" && ! -L "$app/portkeeper" && -x "$app/portkeeper" && -s "$app/config.yaml" ]] || { echo "Incomplete installation; refusing update." >&2; exit 1; }
-  mode=update
-elif [[ "$load_state" != not-found || -e "$app" || -e "$legacy" || -e /var/lib/portkeeper ]]; then
-  echo "Partial or unsupported installation detected; refusing to overwrite." >&2
+  [[ -f "$app/portkeeper" && ! -L "$app/portkeeper" && -x "$app/portkeeper" && -f "$unit" && ! -L "$unit" ]] ||
+    { echo "Unsupported installation layout." >&2; exit 1; }
+  mode=migrate
+elif [[ "$load_state" != not-found || -e "$app" || -e "$legacy" || -e "$state" || -e "$updater" ]]; then
+  echo "Partial or unsupported installation state requires operator review." >&2
   exit 1
-fi
-if [[ "$mode" == install ]]; then
-  apt-get update
-  apt-get install -y curl ca-certificates iptables ipset openssl
 fi
 tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
+cleanup() { rm -rf -- "$tmp"; }
+trap cleanup EXIT
 base=https://github.com/ttanga/PortKeeper/releases/download/$release_tag
 asset=portkeeper-linux-$arch.tar.gz
+verify_arch() {
+  local expected signature machine
+  case "$arch" in amd64) expected='62 0';; arm64) expected='183 0';; esac
+  signature=$(od -An -tu1 -N6 -- "$1" | xargs)
+  machine=$(od -An -tu1 -j18 -N2 -- "$1" | xargs)
+  [[ "$signature" == '127 69 76 70 2 1' && "$machine" == "$expected" ]]
+}
 cd "$tmp"
-curl -fsSL "$base/$asset" -o "$asset"
-curl -fsSL "$base/checksums.txt" -o checksums.txt
-grep -F "  $asset" checksums.txt | sha256sum -c -
-tar -xzf "$asset"
-test -x portkeeper
-if [[ "$mode" == update ]]; then
-  target="$app/portkeeper"
-  backup="$target.previous"
-  new=$(mktemp "$app/.portkeeper.new.XXXXXX")
-  trap 'rm -rf "$tmp"; rm -f "$new"' EXIT
-  cp -a -- "$target" "$new"
-  cat portkeeper > "$new"
-  chmod --reference="$target" "$new"
-  chown --reference="$target" "$new"
-  backup_tmp=$(mktemp "$app/.portkeeper.backup.XXXXXX")
-  cp -a -- "$target" "$backup_tmp"
-  mv -fT -- "$backup_tmp" "$backup"
-  mv -fT -- "$new" "$target"
-  if systemctl restart portkeeper && sleep 3 && systemctl is-active --quiet portkeeper; then
-    echo "PortKeeper $release_tag updated successfully."
-    exit 0
-  fi
-  echo "Update failed; restoring previous binary." >&2
-  mv -fT -- "$backup" "$target"
-  if ! systemctl restart portkeeper || ! systemctl is-active --quiet portkeeper; then
-    echo "Rollback restart failed; inspect journalctl -u portkeeper." >&2
-  fi
-  journalctl -u portkeeper -n 30 --no-pager >&2 || true
-  exit 1
-fi
+download() {
+  curl -q --proto '=https' --proto-redir '=https' --fail --silent --show-error --location \
+    --max-redirs 5 --connect-timeout 8 --max-time 90 "$@"
+}
+download "$base/checksums.txt" --max-filesize 32768 -o checksums.txt
+download "$base/checksums.txt.sig" --max-filesize 8192 -o checksums.txt.sig
+openssl dgst -sha256 -verify "$trust" -signature checksums.txt.sig checksums.txt
+grep -Fxq "# version $release_tag" checksums.txt
+hash=$(awk -v asset="$asset" '$2 == asset {print $1}' checksums.txt)
+[[ "$hash" =~ ^[0-9a-f]{64}$ ]]
+download "$base/$asset" --max-filesize 67108864 -o "$asset"
+printf '%s  %s\n' "$hash" "$asset" | sha256sum -c --strict -
+for file in portkeeper config.example.yaml portkeeper.service portkeeper-update portkeeper-update.service portkeeper-update.path portkeeper-update.timer; do
+  tar -xOzf "$asset" "$file" > "$file"
+  test -s "$file"
+done
+verify_arch portkeeper
+chmod 0755 portkeeper
 id portkeeper >/dev/null 2>&1 || useradd --system --user-group --home-dir /nonexistent --shell /usr/sbin/nologin portkeeper
 install -d -o root -g portkeeper -m 0750 "$app"
-install -d -o portkeeper -g portkeeper -m 0750 /var/lib/portkeeper
-install -o root -g portkeeper -m 0755 portkeeper "$app/portkeeper"
-install -o root -g portkeeper -m 0640 config.example.yaml "$app/config.example.yaml"
-if [[ ! -e "$app/config.yaml" ]]; then
-  umask 077
-  cat > "$app/config.yaml" <<EOF
+if [[ "$mode" == install ]]; then
+  install -d -o portkeeper -g portkeeper -m 0750 "$state"
+fi
+[[ -d "$state" && ! -L "$state" && ! -L "$state/config" ]]
+runuser -u portkeeper -- mkdir -p -m 0750 "$state/config"
+install -d -o root -g root -m 0755 /etc/portkeeper /usr/local/libexec "$updater" "$updater/status"
+install -d -o root -g root -m 0700 "$updater/work"
+install -d -o root -g portkeeper -m 0770 "$updater/requests"
+if [[ "$mode" == migrate ]]; then
+  target="$app/portkeeper"
+  was_running=0
+  if systemctl is-active --quiet portkeeper; then was_running=1; fi
+  source_config=$config
+  if [[ ! -e "$source_config" ]]; then source_config=$app/config.yaml; fi
+  [[ -f "$source_config" && ! -L "$source_config" ]]
+  # Legacy configs with a customized persistent state path require the operator
+  # to migrate their data explicitly before installing the managed updater.
+  [[ "$(./portkeeper -config "$source_config" -managed-state-check)" == managed ]]
+  install -d -m 0700 "$updater/work/migration"
+  backup=$(mktemp -d "$updater/work/migration/backup.XXXXXXXX")
+  cp -a -- "$target" "$unit" "$backup/"
+  if (( was_running )); then systemctl stop portkeeper; fi
+  # Browser credentials are root-owned and the installer leaves them in place.
+  if ! runuser -u portkeeper -- tar --one-file-system --exclude='./admin.json' -cpf - -C "$state" . > "$backup/state.tar"; then
+    if (( was_running )); then systemctl start portkeeper; fi
+    exit 1
+  fi
+  restore() {
+    local result=$?
+    if (( result != 0 )); then
+      echo "Migration failed, restoring the previous version." >&2
+      systemctl stop portkeeper || true
+      install -m 0755 "$backup/portkeeper" "$app/.portkeeper-restore"
+      mv -fT "$app/.portkeeper-restore" "$target"
+      install -m 0644 "$backup/portkeeper.service" "$unit"
+      runuser -u portkeeper -- tar -xpf - -C "$state" < "$backup/state.tar"
+      if [[ "$source_config" != "$config" ]]; then rm -f -- "$config"; fi
+      systemctl daemon-reload
+      if (( was_running )); then systemctl start portkeeper; fi
+    fi
+    cleanup
+  }
+  trap restore EXIT
+  if [[ "$source_config" != "$config" ]]; then
+    ./portkeeper -config "$source_config" -managed-migrate-config > migrated.yaml
+    runuser -u portkeeper -- sh -c 'set -C; umask 027; cat > "$1"' portkeeper-config "$config" < migrated.yaml
+  fi
+else
+  cat > initial.yaml <<'YAML'
+version: 2
 listen_addr: "127.0.0.1:8787"
 default_ttl: "24h"
 state_file: "/var/lib/portkeeper/state.json"
 rate_limit_requests: 10
 rate_limit_window: "1m"
-
-# Trusted reverse proxies (optional). Empty means ignore X-Real-IP.
 trusted_proxies: []
-# Example for local Nginx (replace the empty list):
-# trusted_proxies:
-#   - "127.0.0.1/32"
-#   - "::1/128"
 admin:
   enabled: true
   listen_addr: "127.0.0.1:8083"
   https: false
-access:
-  - guid: "$(openssl rand -hex 16)"
-    port: 8090
+access: []
 firewall:
   protected_interfaces: []
-EOF
+YAML
+  # mktemp's private directory remains inaccessible to the service account.
+  runuser -u portkeeper -- sh -c 'umask 027; cat > "$1"' portkeeper-config "$config" < initial.yaml
 fi
-chown root:portkeeper "$app/config.yaml"
-chmod 0660 "$app/config.yaml"
-sed 's|/app/golang/PortKeeper|/apps/golang/PortKeeper|g' portkeeper.service > unit
-install -m 0644 unit /etc/systemd/system/portkeeper.service
+install -o root -g portkeeper -m 0755 portkeeper "$app/.portkeeper-new"
+mv -fT "$app/.portkeeper-new" "$app/portkeeper"
+install -o root -g portkeeper -m 0640 config.example.yaml "$app/config.example.yaml"
+sed "s|/app/golang/PortKeeper|$app|g" portkeeper.service > unit
+install -m 0644 unit "$unit"
 systemctl daemon-reload
-echo "Installed. Review $app/config.yaml before starting."
-echo "Create administrator: $app/portkeeper -config $app/config.yaml -admin-create -admin-user admin"
-echo "Then: systemctl enable --now portkeeper"
-echo "Listeners are loopback-only by default; configure secure external access explicitly."
+if [[ "$mode" == migrate ]] && (( was_running )); then
+  systemctl start portkeeper
+  healthy=0
+  for _ in {1..15}; do
+    if systemctl is-active --quiet portkeeper && [[ "$(curl -q --unix-socket /run/portkeeper/health.sock --max-time 3 --noproxy '*' -fsS http://localhost/health || true)" == "$release_tag" ]]; then
+      healthy=1
+      break
+    fi
+    sleep 1
+  done
+  (( healthy )) || exit 1
+fi
+printf '%s\n' "$app" > /etc/portkeeper/install-root
+install -m 0755 portkeeper-update /usr/local/libexec/portkeeper-update
+for extension in service path timer; do
+  install -m 0644 "portkeeper-update.$extension" "/etc/systemd/system/portkeeper-update.$extension"
+done
+if [[ ! -e "$updater/status/current.json" ]]; then
+  printf '{"phase":"idle","installed":""}\n' > initial-status.json
+  install -m 0644 initial-status.json "$updater/status/current.json"
+fi
+systemctl daemon-reload
+systemctl enable --now portkeeper-update.path portkeeper-update.timer
+echo "Installed PortKeeper $release_tag. Review config with vi $config."
+if [[ "$mode" == install ]]; then
+  echo "Create browser administrator: $app/portkeeper -config $config -admin-create -admin-user admin"
+  echo "Configure trusted HTTPS, then start PortKeeper: systemctl enable --now portkeeper"
+fi

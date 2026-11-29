@@ -1,5 +1,8 @@
 # PortKeeper
 
+> The installation and systemd examples below describe the older release layout. For Mobile v2, use the [signed installer, managed configuration and enrollment instructions](docs/mobile-v2/OPERATIONS.md).
+
+
 PortKeeper temporarily allows TCP access to configured VPS ports for the source IP that calls a configured GUID endpoint.
 
 This README describes installation, manual release updates, and recovery on Ubuntu VPS.
@@ -398,7 +401,7 @@ The React source is in `web/admin`. The release workflow installs Node.js depend
 
 ```sh
 cd web/admin
-npm install
+npm ci --ignore-scripts
 npm run build
 cd ../..
 go test ./...
@@ -441,3 +444,7 @@ Expected: HTTP 401 without the webhook secret (not a TCP timeout). Then run the 
 ### Admin login protection
 
 Login requests are limited to five per IP per sliding minute. Five invalid credential submissions within five minutes block login for that IP for ten minutes. Successful login clears failures; malformed requests and HTTP 429 responses do not count as credential failures. Active blocks return HTTP 429 with Retry-After. Counters are in memory and reset on service restart. The GUID API limiter is unchanged. No Fail2ban dependency is required.
+
+## Mobile v2 development
+
+See [Mobile v2 operations](docs/mobile-v2/OPERATIONS.md) for enrollment, signing, migration and isolated acceptance steps, [API v2](docs/mobile-v2/API_V2.md) for protocol details, and [progress](docs/mobile-v2/PROGRESS.md) for implementation evidence and remaining release gates.
