@@ -6,8 +6,9 @@ const { Server, utils } = ssh2;
 const [origin, encodedCertificate] = process.argv.slice(2);
 if (new URL(origin).hostname !== "127.0.0.1") throw new Error("Expected loopback fixture");
 const certificate = Buffer.from(encodedCertificate, "base64");
-const key = generateKeyPairSync("ec", { namedCurve: "prime256v1" }).privateKey.export({
-  format: "pem", type: "sec1",
+const { privateKey: key } = generateKeyPairSync("ec", {
+  namedCurve: "prime256v1",
+  privateKeyEncoding: { format: "pem", type: "sec1" },
 });
 const fingerprint = "SHA256:" + createHash("sha256").update(utils.parseKey(key).getPublicSSH())
   .digest("base64").replace(/=+$/, "");
