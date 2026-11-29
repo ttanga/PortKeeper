@@ -23,7 +23,26 @@ download() {
 }
 effective=$(download --max-filesize 1048576 -o /dev/null -w '%{url_effective}' https://github.com/ttanga/PortKeeper/releases/latest)
 tag=${effective##*/}
-printf '%s\n' "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+
+printf '%s\n' "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'
+test "$effective" = "https://github.com/ttanga/PortKeeper/releases/tag/$tag"
+base="https://github.com/ttanga/PortKeeper/releases/download/$tag"
+download --max-filesize 32768 "$base/checksums.txt" -o checksums.txt
+download --max-filesize 8192 "$base/checksums.txt.sig" -o checksums.txt.sig
+openssl dgst -sha256 -verify trusted.pem -signature checksums.txt.sig checksums.txt
+grep -Fxq "# version $tag" checksums.txt
+hash=$(awk '$2 == "install.sh" {print $1}' checksums.txt)
+printf '%s\n' "$hash" | grep -Eq '^[0-9a-f]{64}$'
+download --max-filesize 262144 "$base/install.sh" -o install.sh
+printf '%s  install.sh\n' "$hash" | sha256sum -c --strict -
+install -d -o root -g root -m 0755 /etc/portkeeper
+trust=/etc/portkeeper/release-trust.pem
+if test -e "$trust" || test -L "$trust"; then
+  test -f "$trust" && test ! -L "$trust" && cmp -s trusted.pem "$trust"
+else
+  install -o root -g root -m 0644 trusted.pem "$trust"
+fi
+bash install.sh
+''';
 
 String shellWord(String value) => "'${value.replaceAll("'", "'\"'\"'")}'";
 
