@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 )
 
 const adminPrefix = "/api/v2/admin/"
@@ -117,5 +118,5 @@ func (s *Server) verifyAdmin(r *http.Request, body []byte, now time.Time) (strin
 }
 
 func safeIDValue(value string, max int) bool {
-	return len(value) > 0 && len(value) <= max && !strings.ContainsAny(value, " ,\t\r\n")
+	return len(value) > 0 && len(value) <= max && !strings.ContainsAny(value, " ,") && !strings.ContainsFunc(value, unicode.IsControl)
 }

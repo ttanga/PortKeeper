@@ -268,7 +268,9 @@ func newAdminHandler(configPath string, service *Server, credentialsPath string)
 	})
 	mux.Handle("/api/config", controller.authorize(creds.Username, secret, sessions, http.HandlerFunc(controller.configHandler)))
 	mux.Handle("/api/firewall/apply", controller.authorize(creds.Username, secret, sessions, http.HandlerFunc(controller.applyFirewallHandler)))
-	mux.Handle("/api/access/current-ip", controller.authorize(creds.Username, secret, sessions, http.HandlerFunc(controller.grantCurrentIPHandler)))
+	mux.Handle("/api/access/current-ip", controller.authorize(creds.Username, secret, sessions, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		controller.grantCurrentIPHandler(w, r, "browser:"+creds.Username)
+	})))
 	mux.Handle("/api/access/current-ip/status", controller.authorize(creds.Username, secret, sessions, http.HandlerFunc(controller.currentIPStatusHandler)))
 
 	mux.Handle("/api/v2/browser/", controller.authorize(creds.Username, secret, sessions, controller.v2Browser("browser:"+creds.Username)))
@@ -421,7 +423,7 @@ func (c *adminController) applyFirewallHandler(w http.ResponseWriter, r *http.Re
 	writeAdminJSON(w, http.StatusOK, map[string]any{"applied": true, "ports": ports, "mode": "temporary-ip-allowlist"})
 }
 
-func (c *adminController) grantCurrentIPHandler(w http.ResponseWriter, r *http.Request) {
+func (c *adminController) grantCurrentIPHandler(w http.ResponseWriter, r *http.Request, actor string) {
 	if r.Method != http.MethodPost || !validBrowserMutation(r) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
@@ -434,25 +436,34 @@ func (c *adminController) grantCurrentIPHandler(w http.ResponseWriter, r *http.R
 		http.Error(w, "invalid port", http.StatusBadRequest)
 		return
 	}
-	// Resolve the client using the configured trusted proxy policy.
-	ip, err := c.service.clientIP(r)
+	s := c.service
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	ip, err := requestIP(r, s.trustedProxies)
 	if err != nil {
 		http.Error(w, "unable to determine client IP", http.StatusBadRequest)
 		return
 	}
-	expiresAt, err := c.service.GrantAccess(input.Port, ip)
+	event := AuditEvent{Method: "admin_current_ip", Actor: actor, Verified: true, Port: input.Port,
+		SourceIP: ip.String(), TargetIP: ip.String(), Result: "denied"}
+	defer func() { s.auditLocked(event) }()
+	entry, err := s.grantLocked(input.Port, ip, s.ttl, "", false)
 	if err != nil {
-		if strings.Contains(err.Error(), "not configured") {
+		if errors.Is(err, errGrantPort) {
+			event.Reason = "port_not_found"
 			http.Error(w, "port is not configured", http.StatusBadRequest)
 			return
 		}
-		http.Error(w, "failed to grant access: "+err.Error(), http.StatusInternalServerError)
+		event.Reason = "grant_operation_failed"
+		http.Error(w, "failed to grant access", http.StatusInternalServerError)
 		return
 	}
+	event.Result = "ok"
+	event.ExpiresAt = &entry.ExpiresAt
 	writeAdminJSON(w, http.StatusOK, map[string]any{
 		"granted": true, "ip": ip.String(), "port": input.Port,
-		"expires_at": expiresAt.UTC().Format(time.RFC3339),
-		"expires_in": int64(time.Until(expiresAt).Seconds()),
+		"expires_at": entry.ExpiresAt.UTC().Format(time.RFC3339),
+		"expires_in": int64(time.Until(entry.ExpiresAt).Seconds()),
 	})
 }
 

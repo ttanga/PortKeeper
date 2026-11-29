@@ -183,12 +183,13 @@ class PortKeeperApi {
       throw const FormatException('Invalid endpoint.');
     }
     final pin = profile.certificate;
+    final pinnedDigest = pin == null
+        ? null
+        : sha256.convert(pemCertificateBytes(pin));
     final context = pin == null
         ? null
         : (SecurityContext(withTrustedRoots: false)
-            ..setTrustedCertificatesBytes(
-              Platform.isIOS ? pemCertificateBytes(pin) : utf8.encode(pin),
-            ));
+            ..setTrustedCertificatesBytes(utf8.encode(pin)));
     final client = _client(context)..connectionTimeout = requestTimeout;
     client.findProxy = (_) => 'DIRECT';
     try {
@@ -196,6 +197,7 @@ class PortKeeperApi {
         client,
         'GET',
         profile.origin.replace(path: '/api/v2/admin/challenge'),
+        pinnedDigest: pinnedDigest,
       );
       if (challenge['server_id'] != profile.serverID) {
         throw const FormatException('The server identity changed.');
@@ -235,6 +237,7 @@ class PortKeeperApi {
         client,
         method,
         destination,
+        pinnedDigest: pinnedDigest,
         bytes: bytes,
         headers: {
           'Server': profile.serverID,
@@ -254,6 +257,7 @@ class PortKeeperApi {
     HttpClient client,
     String method,
     Uri destination, {
+    Digest? pinnedDigest,
     Uint8List? bytes,
     Map<String, String> headers = const {},
   }) async {
@@ -271,6 +275,13 @@ class PortKeeperApi {
       request.add(bytes);
     }
     final response = await request.close().timeout(requestTimeout);
+    if (pinnedDigest != null) {
+      final certificate = response.certificate;
+      if (certificate == null ||
+          sha256.convert(certificate.der) != pinnedDigest) {
+        throw const FormatException('The pinned HTTPS certificate changed.');
+      }
+    }
     final data = BytesBuilder(copy: false);
     await for (final bytes in response.timeout(requestTimeout)) {
       data.add(bytes);

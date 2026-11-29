@@ -61,6 +61,20 @@ test("browser login, IPv4/IPv6 grants, audit and automation permissions", async 
     const unchecked = page.getByRole("group", { name: "Allowed ports" }).getByRole("checkbox").first();
     await unchecked.locator("xpath=self::*[not(@checked)]").waitFor();
 
+    await page.getByRole("button", { name: "Access Rules", exact: true }).click();
+    assert.equal(await page.evaluate(async () => {
+      const prior = await fetch("/api/config");
+      const config = await prior.json();
+      config.default_ttl = "12h";
+      return (await fetch("/api/config", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", "X-PortKeeper-Request": "1", "If-Match": prior.headers.get("ETag") },
+        body: JSON.stringify(config),
+      })).status;
+    }), 200);
+    await page.getByRole("button", { name: "Сохранить конфигурацию", exact: true }).click();
+    await page.getByText("configuration changed; reload before saving", { exact: false }).waitFor();
+
     await page.getByRole("button", { name: "Выйти" }).click();
     await page.getByRole("button", { name: "Войти", exact: true }).waitFor();
   } finally {

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show HttpException, SocketException;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -253,11 +254,15 @@ class _HomeState extends State<Home> {
         try {
           await PortKeeperApi(profile)
               .call('DELETE', 'devices/${profile.deviceID}');
+        } catch (_) {
+          // Local recovery can remove an orphaned server registration.
+        }
+        try {
           await native.invokeMethod<bool>('keyDelete', {
             'alias': profile.alias,
           });
         } catch (_) {
-          // The local recovery CLI can remove an orphaned registration.
+          // The platform keeps the private key isolated.
         }
         rethrow;
       }
@@ -289,13 +294,13 @@ class _HomeState extends State<Home> {
     try {
       final next = profiles.where((p) => p.alias != profile.alias).toList();
       await saveProfiles(next);
-      await native.invokeMethod<bool>('keyDelete', {'alias': profile.alias});
       if (mounted) {
         setState(() {
           profiles = next;
           if (selected == profile) selected = next.firstOrNull;
         });
       }
+      await native.invokeMethod<bool>('keyDelete', {'alias': profile.alias});
     } catch (e) {
       if (mounted) setState(() => error = displayError(e));
     }
@@ -932,6 +937,7 @@ class _ServerViewState extends State<ServerView> {
       if (!mounted) return;
       final config = result['config'] as Json;
       final firewall = config['firewall'] as Json? ?? {};
+      final admin = config['admin'] as Json;
       final values = await ask(
         context,
         'Server settings',
@@ -964,7 +970,9 @@ class _ServerViewState extends State<ServerView> {
           ),
         ],
         message:
-            'API listener ${config['listen_addr']} · State file ${config['state_file']}',
+            'API listener ${config['listen_addr']}\n'
+            'Admin listener ${admin['listen_addr']} · Direct HTTPS ${admin['https'] == true ? 'enabled' : 'disabled'}\n'
+            'State file ${config['state_file']}',
       );
       if (values == null || !mounted) return;
       await api.call(
@@ -1873,22 +1881,32 @@ class _ManagementPageState extends State<ManagementPage> {
       error = null;
     });
     try {
-      await widget.api.call('POST', apply ? 'update/start' : 'update/check');
+      try {
+        await widget.api.call('POST', apply ? 'update/start' : 'update/check');
+      } catch (e) {
+        if (!apply ||
+            (e is! SocketException &&
+                e is! HttpException &&
+                e is! TimeoutException)) {
+          rethrow;
+        }
+      }
+      final terminal = apply
+          ? {'succeeded', 'failed', 'rolled_back', 'current'}
+          : {'available', 'current', 'failed'};
       for (var i = 0; i < 45 && mounted; i++) {
         await Future<void>.delayed(const Duration(seconds: 3));
         if (!mounted) break;
         await load(quiet: true);
-        if (error == null &&
-            [
-              'available',
-              'current',
-              'succeeded',
-              'failed',
-              'rolled_back',
-            ].contains(data['phase'])) {
+        if (error == null && terminal.contains(data['phase'])) {
           await load();
-          break;
+          return;
         }
+      }
+      if (mounted && error == null) {
+        setState(
+          () => error = 'Update status is still pending. Refresh to check for completion.',
+        );
       }
     } catch (e) {
       if (mounted) setState(() => error = displayError(e));

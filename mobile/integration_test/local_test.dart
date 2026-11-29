@@ -3,6 +3,9 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:portkeeper_mobile/enrollment.dart';
+import 'package:portkeeper_mobile/main.dart';
 import 'package:portkeeper_mobile/portkeeper.dart';
 
 void main() {
@@ -11,10 +14,40 @@ void main() {
   testWidgets('platform keys and pinned HTTPS against independent Go servers', (
     tester,
   ) async {
-    final first = await fixtureProfile(
-      'First test server',
+    final origin = verifiedOrigin(
       const String.fromEnvironment('PK_TEST_FIRST'),
-      const String.fromEnvironment('PK_TEST_FIRST_CERT'),
+    );
+    expect(origin.host, '127.0.0.1');
+    const fingerprint = String.fromEnvironment('PK_TEST_SSH_FINGERPRINT');
+    Future<ServerProfile> connect(String pin) => enroll(
+      label: 'First test server',
+      origin: origin,
+      host: '127.0.0.1',
+      sshPort: const int.fromEnvironment('PK_TEST_SSH_PORT'),
+      user: 'root',
+      fingerprint: pin,
+      password: 'local-ssh-fixture',
+      privateKey: '',
+      passphrase: '',
+      pinCertificate: true,
+      release: '',
+      installerSHA256: '',
+      progress: (_) {},
+    );
+    final different = fingerprint[7] == 'A' ? 'B' : 'A';
+    await expectLater(
+      connect('SHA256:$different${fingerprint.substring(8)}'),
+      throwsA(
+        isA<FormatException>().having(
+          (error) => error.message,
+          'message',
+          'SSH host identity could not be verified.',
+        ),
+      ),
+    );
+    final first = await connect(fingerprint);
+    addTearDown(
+      () => native.invokeMethod<bool>('keyDelete', {'alias': first.alias}),
     );
     final second = await fixtureProfile(
       'Second test server',
@@ -43,6 +76,40 @@ void main() {
     );
     await a.call('DELETE', 'grants/443', body: {'ip': '2001:db8::33'});
     expect(objects(await a.call('GET', 'grants/443'), 'entries'), isEmpty);
+
+    await tester.pumpWidget(MaterialApp(home: GrantsPage(a, 443)));
+    await tester.pumpAndSettle();
+    final open = find.text('Open for another IP');
+    final target = find.byWidgetPredicate(
+      (widget) =>
+          widget is TextField &&
+          widget.decoration?.labelText == 'Single IPv4 or IPv6 address',
+    );
+    await tester.tap(open);
+    await tester.pumpAndSettle();
+    await tester.enterText(target, '192.0.2.0/24');
+    await tester.tap(find.text('Continue'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Enter a single unicast IP'), findsOneWidget);
+    await tester.tap(open);
+    await tester.pumpAndSettle();
+    await tester.enterText(target, '192.0.2.33');
+    await tester.tap(find.text('Continue'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Confirm'));
+    await tester.pumpAndSettle();
+    expect(find.text('192.0.2.33'), findsOneWidget);
+    await tester.tap(find.text('Renew'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Confirm'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Revoke'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Confirm'));
+    await tester.pumpAndSettle();
+    expect(find.text('Temporary access revoked.'), findsOneWidget);
+    expect(objects(await a.call('GET', 'grants/443'), 'entries'), isEmpty);
+    await tester.pumpWidget(const SizedBox.shrink());
 
     ServerProfile modified({String? pin, String? serverID}) => ServerProfile(
       label: first.label,
@@ -82,11 +149,7 @@ Future<ServerProfile> fixtureProfile(
   final key = await native.invokeMethod<String>('keyCreate', {'alias': alias});
   expect(key, isNotNull);
   final context = SecurityContext(withTrustedRoots: false)
-    ..setTrustedCertificatesBytes(
-      Platform.isIOS
-          ? pemCertificateBytes(certificate)
-          : utf8.encode(certificate),
-    );
+    ..setTrustedCertificatesBytes(utf8.encode(certificate));
   final http = HttpClient(context: context)..findProxy = (_) => 'DIRECT';
   try {
     final request = await http.postUrl(uri.replace(path: '/fixture-enroll'));

@@ -11,9 +11,10 @@ import (
 )
 
 type Server struct {
-	bootID       string
-	digestNonces map[string]digestNonce
-	adminNonces  map[string]time.Time
+	bootID              string
+	digestNonces        map[string]digestNonce
+	adminNonces         map[string]time.Time
+	nextLegacyMissAudit time.Time
 
 	trustedProxies []string
 	guidPorts      map[string]uint16

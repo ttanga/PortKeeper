@@ -24,7 +24,8 @@ func (s *Server) legacyGrant(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	event := AuditEvent{Method: "legacy", SourceIP: ip.String(), TargetIP: ip.String(), Result: "denied"}
-	if allowed, retry := s.limiter.Allow(ip.String(), time.Now()); !allowed {
+	now := time.Now()
+	if allowed, retry := s.limiter.Allow(ip.String(), now); !allowed {
 		w.Header().Set("Retry-After", strconv.Itoa(retryAfterSeconds(retry)))
 		http.Error(w, "rate limit exceeded", http.StatusTooManyRequests)
 		return
@@ -33,6 +34,11 @@ func (s *Server) legacyGrant(w http.ResponseWriter, r *http.Request) {
 	guid := strings.Trim(r.URL.Path, "/")
 	port, known := s.guidPorts[guid]
 	if !known || strings.Contains(guid, "/") {
+		if !now.Before(s.nextLegacyMissAudit) {
+			s.nextLegacyMissAudit = now.Add(time.Second)
+			event.Reason = "legacy_not_found"
+			s.auditLocked(event)
+		}
 		http.NotFound(w, r)
 		return
 	}
@@ -84,5 +90,5 @@ func (s *Server) legacyGrant(w http.ResponseWriter, r *http.Request) {
 	event.Result = "ok"
 	event.ExpiresAt = &entry.ExpiresAt
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(AccessResponse{Status: "ok", IP: ip.String(), Port: port, ExpiresIn: int64(s.ttl.Seconds())})
+	_ = json.NewEncoder(w).Encode(AccessResponse{Status: "ok", IP: ip.String(), Port: port, ExpiresIn: int64(retryAfterSeconds(time.Until(entry.ExpiresAt)))})
 }

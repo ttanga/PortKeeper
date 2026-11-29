@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:dartssh2/dartssh2.dart';
 
@@ -67,6 +68,31 @@ Future<ServerProfile> enroll({
   final alias = randomID();
   String? enrolledDevice;
   String? cli;
+  Future<String> command(
+    String text,
+    String error, {
+    Duration timeout = requestTimeout,
+  }) async {
+    final session = await ssh.execute(text).timeout(requestTimeout);
+    final output = BytesBuilder(copy: false);
+    try {
+      await Future.wait<void>([
+        session.stdout.forEach((chunk) {
+          if (output.length + chunk.length > 128 << 10) {
+            throw FormatException(error);
+          }
+          output.add(chunk);
+        }),
+        session.stderr.drain<void>(),
+        session.done,
+      ], eagerError: true).timeout(timeout);
+      if (session.exitCode != 0) throw FormatException(error);
+      return utf8.decode(output.takeBytes()).trim();
+    } finally {
+      session.close();
+    }
+  }
+
   try {
     try {
       await ssh.authenticated.timeout(requestTimeout);
@@ -78,20 +104,6 @@ Future<ServerProfile> enroll({
     }
     if (!matchedHost) {
       throw const FormatException('SSH host identity could not be verified.');
-    }
-
-    Future<String> command(
-      String text,
-      String error, {
-      Duration timeout = requestTimeout,
-    }) async {
-      final response = await ssh
-          .runWithResult(text, stderr: false)
-          .timeout(timeout);
-      if (response.exitCode != 0 || response.stdout.length > 128 << 10) {
-        throw FormatException(error);
-      }
-      return utf8.decode(response.stdout).trim();
     }
 
     progress('Checking the operating system and PortKeeper installation');
@@ -111,7 +123,8 @@ Future<ServerProfile> enroll({
         'set -eu; test -r /etc/portkeeper/release-trust.pem; '
             'test "\$(systemctl show portkeeper.service -p LoadState --value)" = not-found; '
             'work=\$(mktemp -d); trap \'rm -rf -- "\$work"\' EXIT; '
-            'cd "\$work"; curl --proto =https -fsSL --max-time 60 ${shellWord(url)} -o install.sh; '
+            'cd "\$work"; curl -q --proto =https --proto-redir =https -fsSL '
+            '--max-redirs 5 --max-time 60 --max-filesize 262144 ${shellWord(url)} -o install.sh; '
             'printf "%s  install.sh\\n" ${shellWord(installerSHA256)} | sha256sum -c -; '
             'bash install.sh',
         'Installation failed. Check the provisioned release trust key and Linux prerequisites.',
@@ -204,9 +217,10 @@ fi
         cli != null &&
         RegExp(r'^[A-Za-z0-9_-]{1,64}$').hasMatch(id)) {
       try {
-        await ssh
-            .runWithResult('$cli -device revoke -device-id ${shellWord(id)}')
-            .timeout(requestTimeout);
+        await command(
+          '$cli -device revoke -device-id ${shellWord(id)}',
+          'Enrollment cleanup failed.',
+        );
       } catch (_) {
         // Recovery can revoke this registration through the local device CLI.
       }
