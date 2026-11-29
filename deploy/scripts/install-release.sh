@@ -124,7 +124,7 @@ if [[ "$mode" == migrate ]]; then
 else
   cat > initial.yaml <<'YAML'
 version: 2
-listen_addr: "127.0.0.1:8787"
+listen_addr: "127.0.0.1:8082"
 default_ttl: "24h"
 state_file: "/var/lib/portkeeper/state.json"
 rate_limit_requests: 10
