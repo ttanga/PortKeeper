@@ -226,9 +226,7 @@ class _EnrollmentDialogState extends State<EnrollmentDialog> {
           helper: 'HTTPS address of the PortKeeper admin API, not the SSH address.'),
         const SizedBox(height: 12),
         if (widget.install) ...[
-          field(9, 'Pinned stable release tag'),
-          field(10, 'Verified installer SHA256'),
-          const Text('Provision the release trust key before installing.'),
+          const Text('Version: Latest stable (signature verified automatically)'),
         ],
       ],
     ),
@@ -311,9 +309,9 @@ class _HomeState extends State<Home> {
       error = null;
     });
     try {
-      if (values[0].trim().isEmpty || (install && values[9].trim().isEmpty)) {
+      if (values[0].trim().isEmpty) {
         throw const FormatException(
-          'Enter a server name and, for installation, a pinned release.',
+          'Enter a server name.',
         );
       }
       final host = values[2].trim();
@@ -358,8 +356,8 @@ class _HomeState extends State<Home> {
         privateKey: values[7].trim(),
         passphrase: values[8],
         pinCertificate: pin,
-        release: install ? values[9].trim() : '',
-        installerSHA256: install ? values[10].trim() : '',
+        release: install ? 'latest' : '',
+        installerSHA256: '',
         progress: (value) {
           if (mounted) setState(() => onboarding = value);
         },
