@@ -437,7 +437,19 @@ class ProfileTile extends StatefulWidget {
 
 class _ProfileTileState extends State<ProfileTile> {
   late final api = PortKeeperApi(widget.profile);
-  late Future<Json> status = api.call('GET', 'info');
+  late Future<Json> status = checkStatus();
+
+  Future<Json> checkStatus() async {
+    final info = await api.call('GET', 'info');
+    if ((info['capabilities'] as List? ?? []).contains('updater')) {
+      try {
+        info['update'] = await api.call('GET', 'update/status');
+      } catch (e) {
+        info['update_error'] = displayError(e);
+      }
+    }
+    return info;
+  }
 
   @override
   Widget build(BuildContext context) => FutureBuilder<Json>(
@@ -447,10 +459,15 @@ class _ProfileTileState extends State<ProfileTile> {
       final updater = (info?['capabilities'] as List? ?? []).contains(
         'updater',
       );
+      final update = info?['update'] as Json?;
+      final available = update != null && update['phase'] == 'available'
+          ? update['available']
+          : null;
       return ListTile(
         title: Text(widget.profile.label),
         subtitle: Text(
-          '${widget.profile.origin}\n${result.hasError ? 'Offline or unavailable' : info?['version'] ?? 'Checking status'}',
+          '${widget.profile.origin}\n${result.hasError ? 'Offline or unavailable' : info?['version'] ?? 'Checking status'}'
+          '${available == null ? '' : ' · Update $available available'}',
         ),
         onTap: widget.onOpen,
         trailing: PopupMenuButton<String>(
@@ -458,14 +475,44 @@ class _ProfileTileState extends State<ProfileTile> {
           onSelected: (action) {
             switch (action) {
               case 'refresh':
-                setState(() => status = api.call('GET', 'info'));
+                setState(() => status = checkStatus());
+              case 'diagnostics':
+                final profile = widget.profile;
+                final details = [
+                  'Admin HTTPS ${profile.origin}',
+                  profile.certificate == null
+                      ? 'Trust platform certificate authorities'
+                      : 'Trust the certificate verified over SSH',
+                  'Server ID ${profile.serverID}',
+                  'Device ID ${profile.deviceID}',
+                  if (info?['server_time'] case final String time)
+                    'Server time $time',
+                  if (result.error case final Object error) displayError(error),
+                  if (info?['update_error'] case final String error)
+                    'Updater $error',
+                ];
+                showDialog<void>(
+                  context: context,
+                  builder: (context) => AlertDialog(
+                    title: const Text('Server diagnostics'),
+                    content: SelectableText(details.join('\n')),
+                    actions: [
+                      TextButton(
+                        onPressed: () => Navigator.pop(context),
+                        child: const Text('Close'),
+                      ),
+                    ],
+                  ),
+                );
               case 'update':
                 Navigator.push(
                   context,
                   MaterialPageRoute<void>(
                     builder: (_) => ManagementPage(api, 'update'),
                   ),
-                );
+                ).then((_) {
+                  if (mounted) setState(() => status = checkStatus());
+                });
               case 'remove':
                 widget.onRemove?.call();
             }
@@ -474,6 +521,10 @@ class _ProfileTileState extends State<ProfileTile> {
             const PopupMenuItem(
               value: 'refresh',
               child: Text('Check server status'),
+            ),
+            const PopupMenuItem(
+              value: 'diagnostics',
+              child: Text('Diagnostics'),
             ),
             if (updater)
               const PopupMenuItem(

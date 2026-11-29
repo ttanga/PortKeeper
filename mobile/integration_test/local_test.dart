@@ -109,6 +109,21 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Temporary access revoked.'), findsOneWidget);
     expect(objects(await a.call('GET', 'grants/443'), 'entries'), isEmpty);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ProfileTile(profile: first, onRemove: () {}),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(PopupMenuButton<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Diagnostics'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Server ID ${first.serverID}'), findsOneWidget);
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
     await tester.pumpWidget(const SizedBox.shrink());
 
     ServerProfile modified({String? pin, String? serverID}) => ServerProfile(
