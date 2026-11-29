@@ -1,0 +1,24 @@
+name: portkeeper_mobile
+description: "PortKeeper administration and temporary TCP access."
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: 1.11.1
+  crypto: 3.0.7
+  dartssh2: 4.2.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  integration_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true

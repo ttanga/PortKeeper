@@ -1,0 +1,1998 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
+
+import 'enrollment.dart';
+import 'portkeeper.dart';
+
+void main() => runApp(const PortKeeperApp());
+
+class PortKeeperApp extends StatelessWidget {
+  const PortKeeperApp({super.key});
+
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+    title: 'PortKeeper',
+    theme: ThemeData(colorSchemeSeed: const Color(0xff246d68)),
+    darkTheme: ThemeData(
+      colorSchemeSeed: const Color(0xff64bcb1),
+      brightness: Brightness.dark,
+    ),
+    home: const Home(),
+  );
+}
+
+Future<bool> confirm(
+  BuildContext context,
+  String title,
+  String message,
+) async =>
+    await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(title),
+        content: Text(message),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Confirm'),
+          ),
+        ],
+      ),
+    ) ??
+    false;
+
+class Input {
+  const Input(
+    this.label, {
+    this.value = '',
+    this.secret = false,
+    this.lines = 1,
+  });
+  final String label;
+  final String value;
+  final bool secret;
+  final int lines;
+}
+
+Future<List<String>?> ask(
+  BuildContext context,
+  String title,
+  List<Input> inputs, {
+  String? message,
+}) => showDialog<List<String>>(
+  context: context,
+  builder: (_) => InputDialog(title, inputs, message),
+);
+
+class InputDialog extends StatefulWidget {
+  const InputDialog(this.title, this.inputs, this.message, {super.key});
+  final String title;
+  final List<Input> inputs;
+  final String? message;
+  @override
+  State<InputDialog> createState() => _InputDialogState();
+}
+
+class _InputDialogState extends State<InputDialog> {
+  late final controllers = widget.inputs
+      .map((i) => TextEditingController(text: i.value))
+      .toList();
+  @override
+  void dispose() {
+    for (final c in controllers) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(widget.title),
+    scrollable: true,
+    content: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (widget.message != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Text(widget.message!),
+          ),
+        for (var i = 0; i < widget.inputs.length; i++)
+          TextField(
+            controller: controllers[i],
+            obscureText: widget.inputs[i].secret,
+            maxLines: widget.inputs[i].lines,
+            autocorrect: false,
+            enableSuggestions: false,
+            decoration: InputDecoration(labelText: widget.inputs[i].label),
+          ),
+      ],
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Cancel'),
+      ),
+      FilledButton(
+        onPressed: () =>
+            Navigator.pop(context, controllers.map((c) => c.text).toList()),
+        child: const Text('Continue'),
+      ),
+    ],
+  );
+}
+
+class Home extends StatefulWidget {
+  const Home({super.key});
+  @override
+  State<Home> createState() => _HomeState();
+}
+
+class _HomeState extends State<Home> {
+  List<ServerProfile> profiles = [];
+  ServerProfile? selected;
+  String? error;
+  String? onboarding;
+  bool loading = true;
+  int tab = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(reload());
+  }
+
+  Future<void> reload() async {
+    try {
+      final stored = await loadProfiles();
+      if (!mounted) return;
+      setState(() {
+        profiles = stored;
+        selected = stored.firstOrNull;
+        error = null;
+      });
+    } catch (e) {
+      if (mounted) setState(() => error = displayError(e));
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
+  }
+
+  Future<void> add(bool install) async {
+    final values = await ask(
+      context,
+      install ? 'Install and enroll' : 'Enroll an existing server',
+      [
+        const Input('Server name'),
+        const Input('Admin HTTPS origin'),
+        const Input('SSH hostname or address'),
+        const Input('SSH port', value: '22'),
+        const Input('Authorized SSH user', value: 'root'),
+        const Input('Verified SSH SHA256 fingerprint'),
+        const Input('SSH password', secret: true),
+        const Input('Or SSH private key (PEM)', lines: 3),
+        const Input('SSH key passphrase', secret: true),
+        if (install) const Input('Pinned stable release tag'),
+        if (install) const Input('Verified installer SHA256'),
+      ],
+      message: install
+          ? 'Provision the release trust key first. The SSH certificate option enables a new admin HTTPS listener on the specified port and pins its certificate. Use an admin port you intend to expose. Platform CA mode requires host-side HTTPS setup.'
+          : 'Verify the host fingerprint out of band. SSH credentials are held for the current enrollment only.',
+    );
+    if (values == null || !mounted) return;
+    final pin = await showDialog<bool>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('Verify the HTTPS certificate'),
+        children: [
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Use platform certificate authorities'),
+          ),
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text(
+              'Trust the configured certificate obtained over SSH',
+            ),
+          ),
+        ],
+      ),
+    );
+    if (pin == null || !mounted) return;
+    setState(() {
+      onboarding = 'Preparing enrollment';
+      error = null;
+    });
+    try {
+      if (values[0].trim().isEmpty || (install && values[9].trim().isEmpty)) {
+        throw const FormatException(
+          'Enter a server name and, for installation, a pinned release.',
+        );
+      }
+      final host = values[2].trim();
+      final sshPort = int.tryParse(values[3]) ?? 0;
+      final fingerprint = values[5].trim();
+      if (profiles.any(
+        (p) =>
+            p.sshHost == host.toLowerCase() &&
+            p.sshPort == sshPort &&
+            p.sshFingerprint != fingerprint,
+      )) {
+        throw const FormatException(
+          'The SSH fingerprint differs from the saved host. Verify an intentional host-key rotation before replacing the saved profile.',
+        );
+      }
+      final profile = await enroll(
+        label: values[0].trim(),
+        origin: verifiedOrigin(values[1]),
+        host: host,
+        sshPort: sshPort,
+        user: values[4].trim(),
+        fingerprint: fingerprint,
+        password: values[6],
+        privateKey: values[7].trim(),
+        passphrase: values[8],
+        pinCertificate: pin,
+        release: install ? values[9].trim() : '',
+        installerSHA256: install ? values[10].trim() : '',
+        progress: (value) {
+          if (mounted) setState(() => onboarding = value);
+        },
+      );
+      final next = [...profiles, profile];
+      try {
+        await saveProfiles(next);
+      } catch (_) {
+        try {
+          await PortKeeperApi(profile)
+              .call('DELETE', 'devices/${profile.deviceID}');
+          await native.invokeMethod<bool>('keyDelete', {
+            'alias': profile.alias,
+          });
+        } catch (_) {
+          // The local recovery CLI can remove an orphaned registration.
+        }
+        rethrow;
+      }
+      if (mounted) {
+        setState(() {
+          profiles = next;
+          selected = profile;
+          tab = 0;
+        });
+      }
+    } catch (e) {
+      if (mounted) setState(() => error = displayError(e));
+    } finally {
+      for (var i = 6; i <= 8; i++) {
+        values[i] = '';
+      }
+      if (mounted) setState(() => onboarding = null);
+    }
+  }
+
+  Future<void> remove(ServerProfile profile) async {
+    if (!await confirm(
+      context,
+      'Remove server profile?',
+      'This removes the device key from this phone. Revoke the server registration from Devices or using the local recovery CLI.',
+    )) {
+      return;
+    }
+    try {
+      final next = profiles.where((p) => p.alias != profile.alias).toList();
+      await saveProfiles(next);
+      await native.invokeMethod<bool>('keyDelete', {'alias': profile.alias});
+      if (mounted) {
+        setState(() {
+          profiles = next;
+          if (selected == profile) selected = next.firstOrNull;
+        });
+      }
+    } catch (e) {
+      if (mounted) setState(() => error = displayError(e));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final profile = selected;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(tab == 1 ? 'Servers' : 'PortKeeper'),
+        actions: [
+          if (profiles.isNotEmpty && tab != 1)
+            SizedBox(
+              width: 152,
+              child: DropdownButton<ServerProfile>(
+                value: profile,
+                isExpanded: true,
+                underline: const SizedBox.shrink(),
+                items: profiles
+                    .map(
+                      (p) => DropdownMenuItem(
+                        value: p,
+                        child: Text(p.label, overflow: TextOverflow.ellipsis),
+                      ),
+                    )
+                    .toList(),
+                onChanged: onboarding != null
+                    ? null
+                    : (p) => setState(() => selected = p),
+              ),
+            ),
+        ],
+      ),
+      body: SafeArea(
+        child: Column(
+          children: [
+            if (error != null)
+              MaterialBanner(
+                content: Text(error!),
+                actions: [
+                  TextButton(
+                    onPressed: () => setState(() => error = null),
+                    child: const Text('Dismiss'),
+                  ),
+                ],
+              ),
+            if (onboarding != null)
+              ListTile(
+                leading: const CircularProgressIndicator(),
+                title: Text(onboarding!),
+              ),
+            Expanded(
+              child: loading
+                  ? const Center(child: CircularProgressIndicator())
+                  : tab == 1 || profile == null
+                  ? ListView(
+                      padding: const EdgeInsets.all(16),
+                      children: [
+                        if (profiles.isEmpty)
+                          const Text('Enroll a PortKeeper server to begin.'),
+                        for (final p in profiles)
+                          ProfileTile(
+                            key: ValueKey(p.alias),
+                            profile: p,
+                            onOpen: onboarding != null
+                                ? null
+                                : () => setState(() {
+                                    selected = p;
+                                    tab = 0;
+                                  }),
+                            onRemove: onboarding != null
+                                ? null
+                                : () => remove(p),
+                          ),
+                        FilledButton.icon(
+                          onPressed: onboarding != null
+                              ? null
+                              : () => add(false),
+                          icon: const Icon(Icons.add),
+                          label: const Text('Enroll existing server'),
+                        ),
+                        OutlinedButton(
+                          onPressed: onboarding != null
+                              ? null
+                              : () => add(true),
+                          child: const Text('Install on a new server'),
+                        ),
+                      ],
+                    )
+                  : ServerView(
+                      key: ValueKey('${profile.alias}:$tab'),
+                      profile: profile,
+                      advanced: tab == 2,
+                      saveFavorites: () => saveProfiles(profiles),
+                    ),
+            ),
+          ],
+        ),
+      ),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: tab,
+        onDestinationSelected: (index) => setState(() => tab = index),
+        destinations: const [
+          NavigationDestination(icon: Icon(Icons.lock_open), label: 'Access'),
+          NavigationDestination(
+            icon: Icon(Icons.dns_outlined),
+            label: 'Servers',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.settings_outlined),
+            label: 'Admin',
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class ProfileTile extends StatefulWidget {
+  const ProfileTile({
+    super.key,
+    required this.profile,
+    this.onOpen,
+    this.onRemove,
+  });
+  final ServerProfile profile;
+  final VoidCallback? onOpen;
+  final VoidCallback? onRemove;
+
+  @override
+  State<ProfileTile> createState() => _ProfileTileState();
+}
+
+class _ProfileTileState extends State<ProfileTile> {
+  late final api = PortKeeperApi(widget.profile);
+  late Future<Json> status = api.call('GET', 'info');
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<Json>(
+    future: status,
+    builder: (context, result) {
+      final info = result.data;
+      final updater = (info?['capabilities'] as List? ?? []).contains(
+        'updater',
+      );
+      return ListTile(
+        title: Text(widget.profile.label),
+        subtitle: Text(
+          '${widget.profile.origin}\n${result.hasError ? 'Offline or unavailable' : info?['version'] ?? 'Checking status'}',
+        ),
+        onTap: widget.onOpen,
+        trailing: PopupMenuButton<String>(
+          enabled: widget.onRemove != null,
+          onSelected: (action) {
+            switch (action) {
+              case 'refresh':
+                setState(() => status = api.call('GET', 'info'));
+              case 'update':
+                Navigator.push(
+                  context,
+                  MaterialPageRoute<void>(
+                    builder: (_) => ManagementPage(api, 'update'),
+                  ),
+                );
+              case 'remove':
+                widget.onRemove?.call();
+            }
+          },
+          itemBuilder: (_) => [
+            const PopupMenuItem(
+              value: 'refresh',
+              child: Text('Check server status'),
+            ),
+            if (updater)
+              const PopupMenuItem(
+                value: 'update',
+                child: Text('Server update'),
+              ),
+            const PopupMenuItem(value: 'remove', child: Text('Remove profile')),
+          ],
+        ),
+      );
+    },
+  );
+}
+
+class ServerView extends StatefulWidget {
+  const ServerView({
+    super.key,
+    required this.profile,
+    required this.advanced,
+    required this.saveFavorites,
+  });
+  final ServerProfile profile;
+  final bool advanced;
+  final Future<void> Function() saveFavorites;
+  @override
+  State<ServerView> createState() => _ServerViewState();
+}
+
+class _ServerViewState extends State<ServerView> {
+  late final api = PortKeeperApi(widget.profile);
+  Json portData = {};
+  Json access = {};
+  Json info = {};
+  DateTime? clockSync;
+  DateTime? serverClock;
+  String? error;
+  bool loading = true;
+  bool busy = false;
+  late final Timer ticker;
+  List<Json> get rules => objects(portData, 'rules');
+  List<Json> get ports =>
+      {for (final r in rules.reversed) r['port_id'] as String: r}.values
+          .toList();
+
+  @override
+  void initState() {
+    super.initState();
+    ticker = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!widget.advanced) setState(() {});
+    });
+    unawaited(refresh());
+  }
+
+  @override
+  void dispose() {
+    ticker.cancel();
+    super.dispose();
+  }
+
+  Future<void> refresh() async {
+    try {
+      final result = await Future.wait([
+        api.call('GET', 'ports'),
+        api.call('GET', 'access'),
+        api.call('GET', 'info'),
+      ]);
+      if (!mounted) return;
+      setState(() {
+        portData = result[0];
+        access = result[1];
+        info = result[2];
+        error = null;
+        serverClock = DateTime.parse(access['server_time'] as String);
+        clockSync = DateTime.now();
+      });
+    } catch (e) {
+      if (mounted) setState(() => error = displayError(e));
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
+  }
+
+  Future<void> operation(
+    Future<void> Function() callback, {
+    bool reload = true,
+  }) async {
+    if (busy) return;
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      await callback();
+      if (mounted && reload) await refresh();
+    } catch (e) {
+      if (mounted) setState(() => error = displayError(e));
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Duration remaining(int port) {
+    final entry = objects(
+      access,
+      'entries',
+    ).where((e) => e['port'] == port).firstOrNull;
+    if (entry == null || serverClock == null || clockSync == null) {
+      return Duration.zero;
+    }
+    return DateTime.parse(entry['expires_at'] as String)
+        .difference(serverClock!.add(DateTime.now().difference(clockSync!)));
+  }
+
+  Future<void> favorite(String id) async {
+    final previous = widget.profile.favorites;
+    final next = {...previous};
+    if (!next.add(id)) next.remove(id);
+    widget.profile.favorites = next;
+    try {
+      await widget.saveFavorites();
+    } catch (_) {
+      widget.profile.favorites = previous;
+      rethrow;
+    }
+  }
+
+  Future<void> showGrants(Json rule) async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => GrantsPage(api, rule['port'] as int),
+      ),
+    );
+    if (mounted) await refresh();
+  }
+
+  Future<void> openService(Json rule) async {
+    final path = rule['path'] as String? ?? '/';
+    final uri = widget.profile.origin.replace(
+      port: rule['port'] as int,
+      path: path,
+    );
+    if (await native.invokeMethod<bool>('open', {'url': uri.toString()}) !=
+        true) {
+      throw const FormatException('No app could open the service URL.');
+    }
+  }
+
+  Future<void> editPort([Json? rule]) async {
+    final id = rule?['port_id'];
+    final aliases = rule == null
+        ? <Json>[{}]
+        : rules.where((r) => r['port_id'] == id).toList();
+    Json? registry;
+    if (rule == null) {
+      try {
+        registry = await api.call('GET', 'clients');
+      } catch (e) {
+        if (mounted) setState(() => error = displayError(e));
+        return;
+      }
+    }
+    if (!mounted) return;
+    final values = await ask(
+      context,
+      rule == null ? 'Add protected port' : 'Edit TCP ${rule['port']}',
+      [
+        if (rule == null) const Input('TCP port'),
+        for (var i = 0; i < aliases.length; i++) ...[
+          Input(
+            'Service name ${i + 1}',
+            value: aliases[i]['service_name'] as String? ?? '',
+          ),
+          Input(
+            'Service path ${i + 1}',
+            value: aliases[i]['path'] as String? ?? '/',
+          ),
+          Input(
+            'Permanent CIDRs ${i + 1}',
+            value: ((aliases[i]['allowed_networks'] as List?) ?? []).join('\n'),
+            lines: 3,
+          ),
+          if (rule != null) ...[
+            Input(
+              'Legacy mode ${i + 1} (disabled, optional, required)',
+              value: aliases[i]['legacy_mode'] as String? ?? 'disabled',
+            ),
+            Input(
+              'Legacy client IDs ${i + 1}, one per line',
+              value: ((aliases[i]['legacy_clients'] as List?) ?? []).join('\n'),
+              lines: 2,
+            ),
+          ],
+        ],
+      ],
+      message: rule == null ? null : 'Anyone with an enabled Legacy URL can open access. Legacy client IDs are self-asserted.',
+    );
+    if (values == null || !mounted) return;
+    Set<String> initial = {};
+    if (registry != null) {
+      final all = objects(
+        registry,
+        'clients',
+      ).where((c) => c['revoked'] != true).toList();
+      if (all.isNotEmpty) {
+        final picked = await showDialog<Set<String>>(
+          context: context,
+          builder: (context) => StatefulBuilder(
+            builder: (context, update) => AlertDialog(
+              title: const Text('Initial automation clients'),
+              scrollable: true,
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextButton(
+                    onPressed: () => update(
+                      () => initial = all.map((c) => c['id'] as String).toSet(),
+                    ),
+                    child: const Text('Add all active clients'),
+                  ),
+                  for (final client in all)
+                    CheckboxListTile(
+                      title: Text(client['name'] as String),
+                      value: initial.contains(client['id']),
+                      onChanged: (checked) => update(() {
+                        if (checked == true) {
+                          initial.add(client['id'] as String);
+                        } else {
+                          initial.remove(client['id']);
+                        }
+                      }),
+                    ),
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.pop(context, initial),
+                  child: const Text('Create port'),
+                ),
+              ],
+            ),
+          ),
+        );
+        if (picked == null || !mounted) return;
+        initial = picked;
+      }
+    }
+    await operation(() async {
+      final payload = <Json>[];
+      var offset = 0;
+      final port = rule == null
+          ? int.tryParse(values[offset++])
+          : rule['port'] as int;
+      if (port == null || port < 1 || port > 65535) {
+        throw const FormatException('Enter a TCP port from 1 to 65535.');
+      }
+      for (final alias in aliases) {
+        payload.add({
+          ...alias,
+          'port': port,
+          'service_name': values[offset++],
+          'path': values[offset++],
+          'allowed_networks': lines(values[offset++]),
+          if (rule != null) 'legacy_mode': values[offset++],
+          if (rule != null) 'legacy_clients': lines(values[offset++]),
+        });
+      }
+      await api.call(
+        rule == null ? 'POST' : 'PUT',
+        rule == null ? 'ports' : 'ports/$id',
+        body: {
+          'revision': portData['revision'],
+          'rules': payload,
+          if (registry != null && initial.isNotEmpty) ...{
+            'client_revision': registry['revision'],
+            'initial_clients': initial.toList(),
+          },
+        },
+      );
+    });
+  }
+
+  Future<void> legacy(Json rule) async {
+    final id = rule['port_id'];
+    final aliases = rules
+        .where((r) => r['port_id'] == id && r['legacy_mode'] != 'disabled')
+        .toList();
+    if (aliases.isEmpty) {
+      setState(
+        () => error = 'Enable Legacy in the port editor to create a link.',
+      );
+      return;
+    }
+    final picked = await showDialog<Json>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('Select a Legacy alias'),
+        children: [
+          for (var i = 0; i < aliases.length; i++)
+            SimpleDialogOption(
+              child: Text('Alias ${i + 1} · ${aliases[i]['legacy_mode']}'),
+              onPressed: () => Navigator.pop(context, aliases[i]),
+            ),
+        ],
+      ),
+    );
+    if (picked == null || !mounted) return;
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('Legacy URL'),
+        children: [
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(context, 'copy'),
+            child: const Text('Copy URL'),
+          ),
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(context, 'rotate'),
+            child: const Text('Rotate GUID'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted) return;
+    if (choice == 'rotate') {
+      if (!await confirm(
+            context,
+            'Rotate GUID?',
+            'The current Legacy URL stops working. Existing grants can last until expiry.',
+          ) ||
+          !mounted) {
+        return;
+      }
+      await operation(() async {
+        await api.call(
+          'POST',
+          'ports/$id/rotate',
+          body: {
+            'revision': portData['revision'],
+            'rules': [
+              {'guid': picked['guid']},
+            ],
+          },
+        );
+      });
+    } else if (choice == 'copy') {
+      final values = await ask(
+        context,
+        'Legacy client ID',
+        [const Input('Client ID')],
+        message: 'Anyone holding the URL can use it. The client ID is self-asserted.',
+      );
+      if (values == null || !mounted) return;
+      await operation(() async {
+        final client = values.first.trim();
+        if ((client.isEmpty && picked['legacy_mode'] == 'required') ||
+            (client.isNotEmpty &&
+                !RegExp(r'^[A-Za-z0-9_-]{1,64}$').hasMatch(client))) {
+          throw const FormatException('Enter a valid Legacy client ID.');
+        }
+        final origin = Uri.tryParse(
+          portData['public_base_url'] as String? ?? '',
+        );
+        if (origin == null ||
+            !origin.hasAuthority ||
+            !['http', 'https'].contains(origin.scheme)) {
+          throw const FormatException('Set a public API URL in Settings.');
+        }
+        if (origin.scheme == 'http') {
+          if (!mounted ||
+              !await confirm(
+                context,
+                'Copy a plaintext link?',
+                'HTTP exposes this Legacy credential in transit.',
+              )) {
+            return;
+          }
+        }
+        final url = origin.replace(
+          pathSegments: [picked['guid'] as String],
+          queryParameters: client.isEmpty ? null : {'client_id': client},
+        );
+        await Clipboard.setData(ClipboardData(text: url.toString()));
+      }, reload: false);
+    }
+  }
+
+  Future<void> transfer() async {
+    final action = await showDialog<String>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('Configuration transfer'),
+        children: [
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(context, 'export'),
+            child: const Text('Export a portable copy'),
+          ),
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(context, 'import'),
+            child: const Text('Import portable JSON'),
+          ),
+        ],
+      ),
+    );
+    if (action == null || !mounted) return;
+    await operation(() async {
+      final current = await api.call('GET', 'transfer');
+      if (!mounted) return;
+      if (action == 'export') {
+        final text = const JsonEncoder.withIndent('  ').convert({
+          'format': 'portkeeper-settings',
+          'version': 2,
+          'config': current['config'],
+        });
+        if (await native.invokeMethod<bool>('share', {'text': text}) != true) {
+          throw const FormatException('Could not share the configuration.');
+        }
+        return;
+      }
+      final input = await ask(
+        context,
+        'Import configuration',
+        [const Input('Portable PortKeeper JSON', lines: 8)],
+        message: 'Import replaces saved ports and settings. Existing matching Legacy aliases keep their GUIDs. Credentials and host-level listener settings stay separate.',
+      );
+      if (input == null || !mounted) return;
+      if (utf8.encode(input.single).length > 60 << 10) {
+        throw const FormatException('Configuration file is too large.');
+      }
+      final parsed = jsonDecode(input.single);
+      if (parsed is! Json ||
+          parsed['format'] != 'portkeeper-settings' ||
+          parsed['version'] != 2 ||
+          parsed['config'] is! Json) {
+        throw const FormatException(
+          'Choose a PortKeeper portable configuration version 2.',
+        );
+      }
+      if (!await confirm(
+        context,
+        'Apply imported configuration?',
+        'The server will immediately apply the imported firewall settings and protected ports.',
+      )) {
+        return;
+      }
+      await api.call(
+        'PUT',
+        'transfer',
+        body: {'revision': current['revision'], 'config': parsed['config']},
+      );
+    });
+  }
+
+  Future<void> settings() async {
+    await operation(() async {
+      final result = await api.call('GET', 'settings');
+      if (!mounted) return;
+      final config = result['config'] as Json;
+      final firewall = config['firewall'] as Json? ?? {};
+      final values = await ask(
+        context,
+        'Server settings',
+        [
+          Input(
+            'Public API URL',
+            value: config['public_base_url'] as String? ?? '',
+          ),
+          Input(
+            'Default TTL (for example 24h)',
+            value: config['default_ttl'] as String,
+          ),
+          Input(
+            'Rate limit requests',
+            value: config['rate_limit_requests'].toString(),
+          ),
+          Input(
+            'Rate limit window',
+            value: config['rate_limit_window'] as String,
+          ),
+          Input(
+            'Trusted proxy CIDRs',
+            value: (config['trusted_proxies'] as List? ?? []).join('\n'),
+            lines: 3,
+          ),
+          Input(
+            'Protected interfaces',
+            value: (firewall['protected_interfaces'] as List? ?? []).join('\n'),
+            lines: 3,
+          ),
+        ],
+        message:
+            'API listener ${config['listen_addr']} · State file ${config['state_file']}',
+      );
+      if (values == null || !mounted) return;
+      await api.call(
+        'PUT',
+        'settings',
+        body: {
+          'revision': result['revision'],
+          'config': {
+            ...config,
+            'public_base_url': values[0].trim(),
+            'default_ttl': values[1].trim(),
+            'rate_limit_requests': int.tryParse(values[2]) ?? -1,
+            'rate_limit_window': values[3].trim(),
+            'trusted_proxies': lines(values[4]),
+            'firewall': {'protected_interfaces': lines(values[5])},
+          },
+        },
+      );
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (loading) return const Center(child: CircularProgressIndicator());
+    final sorted = [...ports]
+      ..sort((a, b) {
+        final favorites = widget.profile.favorites;
+        final order = (favorites.contains(b['port_id']) ? 1 : 0).compareTo(
+          favorites.contains(a['port_id']) ? 1 : 0,
+        );
+        return order == 0
+            ? (a['port'] as int).compareTo(b['port'] as int)
+            : order;
+      });
+    return RefreshIndicator(
+      onRefresh: refresh,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(16),
+        children: [
+          if (busy) const LinearProgressIndicator(),
+          if (error != null)
+            Text(
+              error!,
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(widget.advanced ? 'Administration' : 'Quick access'),
+            subtitle: Text(
+              'Source IP ${access['ip'] ?? 'unavailable'} · ${info['version'] ?? 'offline'}',
+            ),
+            trailing: IconButton(
+              tooltip: 'Refresh',
+              onPressed: busy ? null : refresh,
+              icon: const Icon(Icons.refresh),
+            ),
+          ),
+          if (widget.advanced)
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                OutlinedButton(
+                  onPressed: busy ? null : () => editPort(),
+                  child: const Text('Add port'),
+                ),
+                OutlinedButton(
+                  onPressed: busy ? null : settings,
+                  child: const Text('Settings'),
+                ),
+                OutlinedButton(
+                  onPressed: busy ? null : transfer,
+                  child: const Text('Configuration transfer'),
+                ),
+                OutlinedButton(
+                  onPressed: busy
+                      ? null
+                      : () => operation(() async {
+                          await api.call('POST', 'firewall');
+                        }),
+                  child: const Text('Apply firewall'),
+                ),
+                OutlinedButton(
+                  onPressed: () => Navigator.push(
+                    context,
+                    MaterialPageRoute<void>(
+                      builder: (_) => RegistryPage(
+                        api,
+                        ports,
+                        portData['public_base_url'] as String? ?? '',
+                      ),
+                    ),
+                  ),
+                  child: const Text('Automation clients'),
+                ),
+                OutlinedButton(
+                  onPressed: () => Navigator.push(
+                    context,
+                    MaterialPageRoute<void>(
+                      builder: (_) => ManagementPage(api, 'devices'),
+                    ),
+                  ),
+                  child: const Text('Devices'),
+                ),
+                OutlinedButton(
+                  onPressed: () => Navigator.push(
+                    context,
+                    MaterialPageRoute<void>(
+                      builder: (_) => ManagementPage(api, 'audit'),
+                    ),
+                  ),
+                  child: const Text('Audit'),
+                ),
+                if ((info['capabilities'] as List? ?? []).contains('updater'))
+                  OutlinedButton(
+                    onPressed: () => Navigator.push(
+                      context,
+                      MaterialPageRoute<void>(
+                        builder: (_) => ManagementPage(api, 'update'),
+                      ),
+                    ),
+                    child: const Text('Server update'),
+                  ),
+              ],
+            ),
+          if (sorted.isEmpty && error == null)
+            const Padding(
+              padding: EdgeInsets.all(16),
+              child: Text('No protected ports configured.'),
+            ),
+          for (final port in sorted) ...[
+            const SizedBox(height: 10),
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(
+                        (port['service_name'] as String? ?? '').isEmpty
+                            ? 'TCP ${port['port']}'
+                            : port['service_name'] as String,
+                      ),
+                      subtitle: Text(
+                        remaining(port['port'] as int).inSeconds > 0
+                            ? 'TCP ${port['port']} · Open for ${remaining(port['port'] as int).toString().split('.').first}'
+                            : 'TCP ${port['port']} · No active temporary access',
+                      ),
+                      trailing: IconButton(
+                        tooltip: 'Toggle favorite',
+                        onPressed: busy
+                            ? null
+                            : () => operation(
+                                () => favorite(port['port_id'] as String),
+                                reload: false,
+                              ),
+                        icon: Icon(
+                          widget.profile.favorites.contains(port['port_id'])
+                              ? Icons.star
+                              : Icons.star_border,
+                        ),
+                      ),
+                    ),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        FilledButton(
+                          onPressed: busy
+                              ? null
+                              : () => operation(() async {
+                                  await api.call(
+                                    'POST',
+                                    'access',
+                                    body: {'port': port['port']},
+                                  );
+                                }),
+                          child: const Text('Open for my IP'),
+                        ),
+                        OutlinedButton(
+                          onPressed: busy ? null : () => showGrants(port),
+                          child: const Text('Open for another IP'),
+                        ),
+                        OutlinedButton(
+                          onPressed: busy
+                              ? null
+                              : () => operation(
+                                  () => openService(port),
+                                  reload: false,
+                                ),
+                          child: const Text('Open service'),
+                        ),
+                        if (widget.advanced) ...[
+                          OutlinedButton(
+                            onPressed: busy ? null : () => editPort(port),
+                            child: const Text('Edit'),
+                          ),
+                          OutlinedButton(
+                            onPressed: busy ? null : () => legacy(port),
+                            child: const Text('Legacy links'),
+                          ),
+                          OutlinedButton(
+                            onPressed: busy
+                                ? null
+                                : () async {
+                                    if (!await confirm(
+                                          context,
+                                          'Delete protected port?',
+                                          'This removes all PortKeeper aliases and protection for this TCP port.',
+                                        ) ||
+                                        !mounted) {
+                                      return;
+                                    }
+                                    await operation(() async {
+                                      await api.call(
+                                        'DELETE',
+                                        'ports/${port['port_id']}',
+                                        body: {
+                                          'revision': portData['revision'],
+                                        },
+                                      );
+                                    });
+                                  },
+                            child: const Text('Delete'),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+List<String> lines(String value) =>
+    value.split('\n').map((v) => v.trim()).where((v) => v.isNotEmpty).toList();
+
+class GrantsPage extends StatefulWidget {
+  const GrantsPage(this.api, this.port, {super.key});
+  final PortKeeperApi api;
+  final int port;
+  @override
+  State<GrantsPage> createState() => _GrantsPageState();
+}
+
+class _GrantsPageState extends State<GrantsPage> {
+  Json data = {};
+  String? notice;
+  String? error;
+  bool busy = true;
+  String get route => 'grants/${widget.port}';
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(run());
+  }
+
+  Future<void> run([Future<void> Function()? mutation]) async {
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      if (mutation != null) await mutation();
+      final result = await widget.api.call('GET', route);
+      if (mounted) setState(() => data = result);
+    } catch (e) {
+      if (mounted) setState(() => error = displayError(e));
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> grant() async {
+    final max = data['max_ttl_seconds'] as int? ?? 0;
+    final entries = [
+      for (final h in [1, 6, 24])
+        if (h * 3600 <= max) h,
+    ];
+    final values = await ask(
+      context,
+      'Open for another IP',
+      [
+        const Input('Single IPv4 or IPv6 address'),
+        const Input('Comment (optional)'),
+        Input('Duration in hours (0 for server default)', value: '0'),
+      ],
+      message:
+          'Anyone sharing this IP can use the port. Available durations are server default${entries.isEmpty ? '' : ', ${entries.join(', ')} h'}.',
+    );
+    if (values == null || !mounted) return;
+    final ip = values[0].trim();
+    final hours = int.tryParse(values[2].trim());
+    if (!validTargetIP(ip) ||
+        (hours != 0 && !entries.contains(hours)) ||
+        values[1].length > 256) {
+      setState(
+        () => error = 'Enter a single unicast IP, an allowed duration and a comment up to 256 characters.',
+      );
+      return;
+    }
+    if (!await confirm(
+          context,
+          'Grant access?',
+          'Open TCP ${widget.port} for $ip?',
+        ) ||
+        !mounted) {
+      return;
+    }
+    await run(() async {
+      final result = await widget.api.call(
+        'POST',
+        route,
+        body: {'ip': ip, 'ttl_seconds': hours! * 3600, 'comment': values[1]},
+      );
+      if (mounted) {
+        setState(
+          () => notice =
+              'Access expires ${DateTime.parse(result['expires_at'] as String).toLocal()}.',
+        );
+      }
+    });
+  }
+
+  Future<void> update(String target, bool revoke) async {
+    if (!await confirm(
+          context,
+          revoke ? 'Revoke temporary access?' : 'Renew temporary access?',
+          revoke
+              ? 'Remove the temporary port and IP pair for $target? Permanent CIDRs still apply.'
+              : 'Extend temporary access for $target using the server default?',
+        ) ||
+        !mounted) {
+      return;
+    }
+    await run(() async {
+      final result = await widget.api.call(
+        revoke ? 'DELETE' : 'POST',
+        revoke ? route : '$route/renew',
+        body: {'ip': target},
+      );
+      if (!mounted) return;
+      setState(
+        () => notice = revoke
+            ? 'Temporary access revoked.'
+            : 'Access expires ${DateTime.parse(result['expires_at'] as String).toLocal()}.',
+      );
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: Text('TCP ${widget.port} grants')),
+    body: SafeArea(
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          if (busy) const LinearProgressIndicator(),
+          if (error != null)
+            Text(
+              error!,
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+          if (notice != null) Text(notice!),
+          FilledButton(
+            onPressed: busy ? null : grant,
+            child: const Text('Open for another IP'),
+          ),
+          OutlinedButton(
+            onPressed: busy ? null : () => run(),
+            child: const Text('Refresh grants'),
+          ),
+          if (!busy && error == null && objects(data, 'entries').isEmpty)
+            const Text('No active grants.'),
+          for (final entry in objects(data, 'entries'))
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(entry['ip'] as String),
+                    Text(
+                      'Expires ${DateTime.parse(entry['expires_at'] as String).toLocal()}',
+                    ),
+                    if (entry['comment'] case final String comment)
+                      Text(comment),
+                    Wrap(
+                      spacing: 8,
+                      children: [
+                        TextButton(
+                          onPressed: busy
+                              ? null
+                              : () => update(entry['ip'] as String, false),
+                          child: const Text('Renew'),
+                        ),
+                        TextButton(
+                          onPressed: busy
+                              ? null
+                              : () => update(entry['ip'] as String, true),
+                          child: const Text('Revoke'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
+    ),
+  );
+}
+
+class RegistryPage extends StatefulWidget {
+  const RegistryPage(this.api, this.ports, this.publicOrigin, {super.key});
+  final PortKeeperApi api;
+  final List<Json> ports;
+  final String publicOrigin;
+  @override
+  State<RegistryPage> createState() => _RegistryPageState();
+}
+
+class _RegistryPageState extends State<RegistryPage> {
+  Json registry = {};
+  Json? selected;
+  String? port;
+  String? error;
+  bool busy = true;
+  bool byPort = false;
+  final name = TextEditingController();
+  Set<String> checked = {};
+  List<Json> get clients =>
+      objects(registry, 'clients').where((c) => c['revoked'] != true).toList();
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(load());
+  }
+
+  @override
+  void dispose() {
+    name.dispose();
+    super.dispose();
+  }
+
+  void pick(Json? item) {
+    selected = item;
+    name.text = item?['name'] as String? ?? '';
+    checked = (item?['ports'] as List? ?? []).cast<String>().toSet();
+  }
+
+  void pickPort(String? id) {
+    port = id;
+    checked = {
+      for (final c in clients)
+        if ((c['ports'] as List).contains(id)) c['id'] as String,
+    };
+  }
+
+  Future<void> load([String? clientID]) async {
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      final result = await widget.api.call('GET', 'clients');
+      if (!mounted) return;
+      setState(() {
+        registry = result;
+        if (byPort) {
+          pickPort(port);
+        } else {
+          final id = clientID ?? selected?['id'];
+          pick(clients.where((c) => c['id'] == id).firstOrNull);
+        }
+      });
+    } catch (e) {
+      if (mounted) setState(() => error = displayError(e));
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> change(String action) async {
+    if (registry['revision'] == null) return;
+    final client = selected;
+    if (action != 'save' &&
+        !await confirm(
+          context,
+          action == 'rotate' ? 'Rotate secret?' : 'Revoke automation client?',
+          'This invalidates the old secret. Existing grants can last until expiry.',
+        )) {
+      return;
+    }
+    if (!mounted) return;
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      final body = <String, dynamic>{'revision': registry['revision']};
+      if (byPort) {
+        await widget.api.call(
+          'PUT',
+          'ports/$port/clients',
+          body: {...body, 'clients': checked.toList()},
+        );
+        if (mounted) await load();
+        return;
+      }
+      final id = client?['id'];
+      final endpoint = id == null ? 'clients' : 'clients/$id';
+      Json result;
+      if (action == 'save') {
+        result = await widget.api.call(
+          id == null ? 'POST' : 'PUT',
+          endpoint,
+          body: {...body, 'name': name.text, 'ports': checked.toList()},
+        );
+      } else {
+        result = await widget.api.call(
+          action == 'rotate' ? 'POST' : 'DELETE',
+          action == 'rotate' ? '$endpoint/rotate' : endpoint,
+          body: body,
+        );
+      }
+      if (!mounted) return;
+      final current = result['client'] as Json;
+      if (result['secret'] case final String secret) {
+        await showDialog<void>(
+          context: context,
+          builder: (_) => CredentialDialog(
+            current,
+            secret,
+            widget.ports,
+            widget.publicOrigin,
+          ),
+        );
+      }
+      if (mounted) await load(current['id'] as String);
+    } catch (e) {
+      if (mounted) setState(() => error = displayError(e));
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final available = byPort ? clients : widget.ports;
+    final itemKey = byPort ? 'id' : 'port_id';
+    return Scaffold(
+      appBar: AppBar(title: const Text('Automation clients')),
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            if (busy) const LinearProgressIndicator(),
+            if (error != null)
+              Text(
+                error!,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+            SwitchListTile(
+              title: const Text('Edit permissions by port'),
+              value: byPort,
+              onChanged: busy
+                  ? null
+                  : (value) => setState(() {
+                      byPort = value;
+                      if (byPort) {
+                        pickPort(port);
+                      } else {
+                        pick(selected);
+                      }
+                    }),
+            ),
+            if (byPort)
+              DropdownButton<String>(
+                isExpanded: true,
+                hint: const Text('Choose port'),
+                value: port,
+                items: [
+                  for (final p in widget.ports)
+                    DropdownMenuItem(
+                      value: p['port_id'] as String,
+                      child: Text(
+                        '${p['service_name'] ?? ''} · TCP ${p['port']}',
+                      ),
+                    ),
+                ],
+                onChanged: busy ? null : (id) => setState(() => pickPort(id)),
+              )
+            else ...[
+              DropdownButton<String>(
+                isExpanded: true,
+                value: selected?['id'] as String? ?? '',
+                items: [
+                  const DropdownMenuItem(
+                    value: '',
+                    child: Text('New automation client'),
+                  ),
+                  for (final client in clients)
+                    DropdownMenuItem(
+                      value: client['id'] as String,
+                      child: Text(client['name'] as String),
+                    ),
+                ],
+                onChanged: busy
+                    ? null
+                    : (id) => setState(
+                        () => pick(
+                          clients.where((c) => c['id'] == id).firstOrNull,
+                        ),
+                      ),
+              ),
+              TextField(
+                controller: name,
+                maxLength: 120,
+                decoration: const InputDecoration(labelText: 'Client name'),
+              ),
+              if (selected != null) ...[
+                SelectableText('Client ID ${selected!['id']}'),
+                if (selected!['last_activity'] != null)
+                  Text(
+                    'Last activity ${selected!['last_activity']} · ${selected!['last_ip']}',
+                  ),
+              ],
+            ],
+            if (!byPort || port != null) ...[
+              OutlinedButton(
+                onPressed: busy
+                    ? null
+                    : () => setState(() {
+                        checked = available
+                            .map((item) => item[itemKey] as String)
+                            .toSet();
+                      }),
+                child: Text(
+                  byPort
+                      ? 'Add all current active clients'
+                      : 'Add all current ports',
+                ),
+              ),
+              for (final item in available)
+                CheckboxListTile(
+                  title: Text(
+                    byPort
+                        ? item['name'] as String
+                        : '${item['service_name'] ?? ''} · TCP ${item['port']}',
+                  ),
+                  value: checked.contains(item[itemKey]),
+                  onChanged: busy
+                      ? null
+                      : (value) => setState(() {
+                          final id = item[itemKey] as String;
+                          if (value == true) {
+                            checked.add(id);
+                          } else {
+                            checked.remove(id);
+                          }
+                        }),
+                ),
+              FilledButton(
+                onPressed: busy ? null : () => change('save'),
+                child: const Text('Save'),
+              ),
+              if (!byPort && selected != null)
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    OutlinedButton(
+                      onPressed: busy ? null : () => change('rotate'),
+                      child: const Text('Rotate secret'),
+                    ),
+                    OutlinedButton(
+                      onPressed: busy ? null : () => change('revoke'),
+                      child: const Text('Revoke'),
+                    ),
+                  ],
+                ),
+            ],
+            OutlinedButton(
+              onPressed: busy ? null : () => load(),
+              child: const Text('Reload saved permissions'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class CredentialDialog extends StatefulWidget {
+  const CredentialDialog(
+    this.client,
+    this.secret,
+    this.ports,
+    this.publicOrigin, {
+    super.key,
+  });
+  final Json client;
+  final String secret;
+  final List<Json> ports;
+  final String publicOrigin;
+  @override
+  State<CredentialDialog> createState() => _CredentialDialogState();
+}
+
+class _CredentialDialogState extends State<CredentialDialog> {
+  String? port;
+  String? failure;
+
+  Future<void> share(String config) async {
+    try {
+      if (await native.invokeMethod<bool>('shareCurlFile', {'text': config}) !=
+          true) {
+        throw StateError('Share failed.');
+      }
+    } catch (e) {
+      if (mounted) setState(() => failure = displayError(e));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final options = widget.ports
+        .where(
+          (item) => (widget.client['ports'] as List).contains(item['port_id']),
+        )
+        .toList();
+    final target = port ?? options.firstOrNull?['port_id'];
+    final origin = Uri.tryParse(widget.publicOrigin);
+    final url = target != null && origin != null && origin.scheme == 'https'
+        ? origin.replace(path: '/api/v2/automation/grant/$target')
+        : null;
+    final credential = '${widget.client['id']}:${widget.secret}';
+    final config =
+        'digest\nrequest = "POST"\nuser = "$credential"\nurl = "$url"\n';
+    return AlertDialog(
+      title: const Text('Save the one-time secret'),
+      scrollable: true,
+      content: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Store the secret and generated curl config securely. Closing this dialog hides the secret.',
+          ),
+          SelectableText(credential),
+          DropdownButton<String>(
+            isExpanded: true,
+            value: target as String?,
+            items: [
+              for (final p in options)
+                DropdownMenuItem(
+                  value: p['port_id'] as String,
+                  child: Text('TCP ${p['port']}'),
+                ),
+            ],
+            onChanged: (value) => setState(() => port = value),
+          ),
+          if (url == null)
+            const Text(
+              'Choose an assigned port and configure an HTTPS public API origin.',
+            ),
+          if (url != null) ...[
+            SelectableText(
+              'curl --digest --request POST --user "$credential" "$url"',
+            ),
+            TextButton(
+              onPressed: () => share(config),
+              child: const Text('Share curl configuration'),
+            ),
+          ],
+          if (failure != null) Text(failure!),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Done'),
+        ),
+      ],
+    );
+  }
+}
+
+class ManagementPage extends StatefulWidget {
+  const ManagementPage(this.api, this.section, {super.key});
+  final PortKeeperApi api;
+  final String section;
+  @override
+  State<ManagementPage> createState() => _ManagementPageState();
+}
+
+class _ManagementPageState extends State<ManagementPage> {
+  Json data = {};
+  String? error;
+  bool busy = true;
+  bool updating = false;
+  Map<String, String> filters = {};
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(load());
+  }
+
+  Future<void> load({String? cursor, bool quiet = false}) async {
+    if (!quiet) {
+      setState(() {
+        busy = true;
+        error = null;
+      });
+    }
+    try {
+      final query = widget.section == 'audit'
+          ? {...filters, 'before': ?cursor}
+          : null;
+      final result = await widget.api.call(
+        'GET',
+        widget.section == 'update' ? 'update/status' : widget.section,
+        query: query?.isEmpty == true ? null : query,
+      );
+      if (widget.section == 'update' && !quiet) {
+        final history = await widget.api.call('GET', 'update/history');
+        result['history'] = history['entries'];
+      } else if (widget.section == 'update') {
+        result['history'] = data['history'];
+      }
+      if (mounted) {
+        setState(() {
+          data = result;
+          error = null;
+        });
+      }
+    } catch (e) {
+      if (mounted) setState(() => error = displayError(e));
+    } finally {
+      if (mounted && !quiet) setState(() => busy = false);
+    }
+  }
+
+  Future<void> filter() async {
+    const fields = {
+      'port': 'TCP port',
+      'actor': 'Client or actor ID',
+      'method': 'Method',
+      'result': 'Result',
+    };
+    final values = await ask(context, 'Filter audit', [
+      for (final field in fields.entries)
+        Input(field.value, value: filters[field.key] ?? ''),
+    ]);
+    if (values == null || !mounted) return;
+    var index = 0;
+    filters = {for (final key in fields.keys) key: values[index++].trim()}
+      ..removeWhere((_, value) => value.isEmpty);
+    await load();
+  }
+
+  Future<void> revoke(Json device) async {
+    if (!await confirm(
+          context,
+          'Revoke device?',
+          'The device loses signed API access immediately.',
+        ) ||
+        !mounted) {
+      return;
+    }
+    setState(() => busy = true);
+    try {
+      await widget.api.call('DELETE', 'devices/${device['id']}');
+      if (mounted) await load();
+    } catch (e) {
+      if (mounted) setState(() => error = displayError(e));
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> update(bool apply) async {
+    if (apply &&
+        !await confirm(
+          context,
+          'Apply verified update?',
+          'The service may be unavailable while restarting. The updater attempts rollback if health verification fails.',
+        )) {
+      return;
+    }
+    if (!mounted) return;
+    setState(() {
+      busy = true;
+      updating = true;
+      error = null;
+    });
+    try {
+      await widget.api.call('POST', apply ? 'update/start' : 'update/check');
+      for (var i = 0; i < 45 && mounted; i++) {
+        await Future<void>.delayed(const Duration(seconds: 3));
+        if (!mounted) break;
+        await load(quiet: true);
+        if (error == null &&
+            [
+              'available',
+              'current',
+              'succeeded',
+              'failed',
+              'rolled_back',
+            ].contains(data['phase'])) {
+          await load();
+          break;
+        }
+      }
+    } catch (e) {
+      if (mounted) setState(() => error = displayError(e));
+    } finally {
+      if (mounted) {
+        setState(() {
+          updating = false;
+          busy = false;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      title: Text(
+        {
+          'update': 'Server update',
+          'devices': 'Administrator devices',
+          'audit': 'Grant audit',
+        }[widget.section]!,
+      ),
+    ),
+    body: SafeArea(
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          if (busy) const LinearProgressIndicator(),
+          if (error != null)
+            Text(
+              error!,
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+          OutlinedButton(
+            onPressed: busy ? null : () => load(),
+            child: const Text('Refresh'),
+          ),
+          if (widget.section == 'devices') ...[
+            for (final device in objects(data, 'devices'))
+              ListTile(
+                title: Text(device['name'] as String),
+                subtitle: Text('${device['id']}\n${device['created_at']}'),
+                trailing: device['revoked'] == true
+                    ? const Text('Revoked')
+                    : TextButton(
+                        onPressed: busy ? null : () => revoke(device),
+                        child: const Text('Revoke'),
+                      ),
+              ),
+          ],
+          if (widget.section == 'audit') ...[
+            OutlinedButton(
+              onPressed: busy ? null : filter,
+              child: const Text('Filter audit'),
+            ),
+            for (final event in objects(data, 'events'))
+              ListTile(
+                title: Text(
+                  '${event['method']} · ${event['result']} · TCP ${event['port'] ?? '—'}',
+                ),
+                subtitle: Text(
+                  '${event['time']}\n${event['actor'] ?? 'Unknown actor'} (${event['verified'] == true ? 'verified' : 'self-asserted'})\n${event['source_ip'] ?? '—'} → ${event['target_ip'] ?? '—'}\n${event['reason'] ?? ''}',
+                ),
+              ),
+            if ((data['next_before'] as String? ?? '').isNotEmpty)
+              OutlinedButton(
+                onPressed: busy
+                    ? null
+                    : () => load(cursor: data['next_before'] as String),
+                child: const Text('Older events'),
+              ),
+          ],
+          if (widget.section == 'update') ...[
+            Text(
+              'Installed ${data['installed'] ?? 'unknown'}\nAvailable ${data['available'] ?? 'unknown'}',
+            ),
+            if (data['phase'] case final String phase) Text('Status: $phase'),
+            if (data['message'] case final String message) Text(message),
+            if (data['notes'] case final String notes) Text(notes),
+            if (updating)
+              const Text('Waiting for the server to report progress.'),
+            OutlinedButton(
+              onPressed: busy ? null : () => update(false),
+              child: const Text('Check for update'),
+            ),
+            FilledButton(
+              onPressed: busy || data['phase'] != 'available'
+                  ? null
+                  : () => update(true),
+              child: const Text('Install update'),
+            ),
+            if (objects(data, 'history').isNotEmpty)
+              const Text('Recent updates'),
+            for (final entry in objects(data, 'history').reversed)
+              ListTile(
+                title: Text('${entry['phase']} · ${entry['installed']}'),
+                subtitle: Text(
+                  '${entry['time'] ?? ''}\n${entry['message'] ?? ''}',
+                ),
+              ),
+          ],
+        ],
+      ),
+    ),
+  );
+}

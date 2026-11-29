@@ -1,0 +1,310 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+import 'dart:typed_data';
+
+import 'package:crypto/crypto.dart';
+import 'package:flutter/services.dart';
+
+typedef Json = Map<String, dynamic>;
+
+const native = MethodChannel('portkeeper/native');
+const requestTimeout = Duration(seconds: 15);
+
+String randomID([int length = 24]) {
+  final random = Random.secure();
+  return base64UrlEncode(List.generate(length, (_) => random.nextInt(256)))
+      .replaceAll('=', '');
+}
+
+Uri verifiedOrigin(String raw) {
+  final uri = Uri.tryParse(raw.trim());
+  if (uri == null ||
+      uri.scheme != 'https' ||
+      uri.host.isEmpty ||
+      uri.userInfo.isNotEmpty ||
+      uri.hasQuery ||
+      uri.hasFragment ||
+      (uri.path.isNotEmpty && uri.path != '/')) {
+    throw const FormatException('Enter an HTTPS origin with an optional port.');
+  }
+  return uri.replace(path: '');
+}
+
+List<int> pemCertificateBytes(String pem) {
+  const begin = '-----BEGIN CERTIFICATE-----';
+  const end = '-----END CERTIFICATE-----';
+  if (!pem.trim().startsWith(begin) || !pem.trim().endsWith(end)) {
+    throw const FormatException('Invalid SSH-derived certificate.');
+  }
+  return base64Decode(
+    pem
+        .trim()
+        .substring(begin.length, pem.trim().length - end.length)
+        .replaceAll(RegExp(r'\s+'), ''),
+  );
+}
+
+class ServerProfile {
+  ServerProfile({
+    required this.label,
+    required this.origin,
+    required this.alias,
+    required this.serverID,
+    required this.deviceID,
+    this.certificate,
+    this.sshFingerprint,
+    this.sshHost,
+    this.sshPort,
+    this.favorites = const {},
+  });
+
+  factory ServerProfile.fromJson(Json data) => ServerProfile(
+    label: data['label'] as String,
+    origin: verifiedOrigin(data['origin'] as String),
+    alias: data['alias'] as String,
+    serverID: data['server_id'] as String,
+    deviceID: data['device_id'] as String,
+    certificate: data['certificate'] as String?,
+    sshFingerprint: data['ssh_fingerprint'] as String?,
+    sshHost: data['ssh_host'] as String?,
+    sshPort: data['ssh_port'] as int?,
+    favorites: (data['favorites'] as List).cast<String>().toSet(),
+  );
+
+  final String label;
+  final Uri origin;
+  final String alias;
+  final String serverID;
+  final String deviceID;
+  final String? certificate;
+  final String? sshFingerprint;
+  final String? sshHost;
+  final int? sshPort;
+  Set<String> favorites;
+
+  Json toJson() => {
+    'label': label,
+    'origin': origin.toString(),
+    'alias': alias,
+    'server_id': serverID,
+    'device_id': deviceID,
+    'certificate': certificate,
+    'ssh_fingerprint': sshFingerprint,
+    'ssh_host': sshHost,
+    'ssh_port': sshPort,
+    'favorites': favorites.toList(),
+  };
+}
+
+Future<List<ServerProfile>> loadProfiles() async {
+  final raw = await native.invokeMethod<String>('load') ?? '[]';
+  return (jsonDecode(raw) as List)
+      .cast<Json>()
+      .map(ServerProfile.fromJson)
+      .toList();
+}
+
+Future<void> saveProfiles(List<ServerProfile> profiles) async {
+  final saved = await native.invokeMethod<bool>('save', {
+    'profiles': jsonEncode(profiles.map((p) => p.toJson()).toList()),
+  });
+  if (saved != true) throw StateError('Could not save server profiles.');
+}
+
+String signingPayload({
+  required String serverID,
+  required String bootID,
+  required String deviceID,
+  required String method,
+  required String target,
+  required String timestamp,
+  required String nonce,
+  required List<int> body,
+}) => [
+  'PK-SIGN-2',
+  serverID,
+  bootID,
+  deviceID,
+  method,
+  target,
+  sha256.convert(body).toString(),
+  timestamp,
+  nonce,
+].join('\n');
+
+class PortKeeperError implements Exception {
+  const PortKeeperError(this.status, this.code);
+
+  final int status;
+  final String code;
+
+  @override
+  String toString() => '$code (HTTP $status)';
+}
+
+String displayError(Object error) {
+  if (error is PortKeeperError ||
+      (error is FormatException && error.source == null)) {
+    return error.toString();
+  }
+  if (error is HandshakeException) return 'HTTPS identity verification failed.';
+  if (error is SocketException) return 'Could not connect to the server.';
+  if (error is PlatformException) {
+    return 'Device security or storage operation failed.';
+  }
+  return 'The operation could not be completed. Check the connection and try again.';
+}
+
+class PortKeeperApi {
+  PortKeeperApi(
+    this.profile, {
+    Future<String?> Function(Uint8List)? sign,
+    HttpClient Function(SecurityContext?)? client,
+  }) : _sign =
+           sign ??
+           ((payload) => native.invokeMethod<String>('keySign', {
+             'alias': profile.alias,
+             'payload': payload,
+           })),
+       _client = client ?? ((context) => HttpClient(context: context));
+
+  final ServerProfile profile;
+  final Future<String?> Function(Uint8List) _sign;
+  final HttpClient Function(SecurityContext?) _client;
+
+  Future<Json> call(
+    String method,
+    String endpoint, {
+    Json? body,
+    Map<String, String>? query,
+  }) async {
+    if (!RegExp(r'^[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*$').hasMatch(endpoint)) {
+      throw const FormatException('Invalid endpoint.');
+    }
+    final pin = profile.certificate;
+    final context = pin == null
+        ? null
+        : (SecurityContext(withTrustedRoots: false)
+            ..setTrustedCertificatesBytes(
+              Platform.isIOS ? pemCertificateBytes(pin) : utf8.encode(pin),
+            ));
+    final client = _client(context)..connectionTimeout = requestTimeout;
+    client.findProxy = (_) => 'DIRECT';
+    try {
+      final challenge = await _exchange(
+        client,
+        'GET',
+        profile.origin.replace(path: '/api/v2/admin/challenge'),
+      );
+      if (challenge['server_id'] != profile.serverID) {
+        throw const FormatException('The server identity changed.');
+      }
+      final destination = profile.origin.replace(
+        path: '/api/v2/admin/$endpoint',
+        queryParameters: query,
+      );
+      final target =
+          destination.path +
+          (destination.hasQuery ? '?${destination.query}' : '');
+      final bytes = Uint8List.fromList(
+        body == null ? [] : utf8.encode(jsonEncode(body)),
+      );
+      final stamp =
+          (DateTime.parse(challenge['server_time'] as String)
+                      .millisecondsSinceEpoch ~/
+                  1000)
+              .toString();
+      final nonce = randomID();
+      final boot = challenge['boot_id'] as String;
+      final payload = signingPayload(
+        serverID: profile.serverID,
+        bootID: boot,
+        deviceID: profile.deviceID,
+        method: method,
+        target: target,
+        timestamp: stamp,
+        nonce: nonce,
+        body: bytes,
+      );
+      final signature = await _sign(Uint8List.fromList(utf8.encode(payload)));
+      if (signature == null) {
+        throw const FormatException('Device key is unavailable.');
+      }
+      return await _exchange(
+        client,
+        method,
+        destination,
+        bytes: bytes,
+        headers: {
+          'Server': profile.serverID,
+          'Boot': boot,
+          'Device': profile.deviceID,
+          'Time': stamp,
+          'Nonce': nonce,
+          'Signature': signature,
+        },
+      );
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  Future<Json> _exchange(
+    HttpClient client,
+    String method,
+    Uri destination, {
+    Uint8List? bytes,
+    Map<String, String> headers = const {},
+  }) async {
+    final request = await client
+        .openUrl(method, destination)
+        .timeout(requestTimeout);
+    request.followRedirects = false;
+    request.headers.set(HttpHeaders.acceptHeader, 'application/json');
+    headers.forEach(
+      (key, value) => request.headers.set('X-PortKeeper-$key', value),
+    );
+    if (bytes != null && bytes.isNotEmpty) {
+      request.headers.contentType = ContentType.json;
+      request.contentLength = bytes.length;
+      request.add(bytes);
+    }
+    final response = await request.close().timeout(requestTimeout);
+    final data = BytesBuilder(copy: false);
+    await for (final bytes in response.timeout(requestTimeout)) {
+      data.add(bytes);
+      if (data.length > 2 << 20) {
+        throw const FormatException('Server response too large.');
+      }
+    }
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      var code = 'request_failed';
+      try {
+        final decoded = jsonDecode(utf8.decode(data.takeBytes())) as Json;
+        final candidate = decoded['error'];
+        if (candidate is String &&
+            RegExp(r'^[a-z0-9_]{1,64}$').hasMatch(candidate)) {
+          code = candidate;
+        }
+      } on FormatException {
+        // The server may return an HTML gateway error during a restart.
+      } on TypeError {
+        // Error bodies are optional and never included in diagnostics.
+      }
+      throw PortKeeperError(response.statusCode, code);
+    }
+    return jsonDecode(utf8.decode(data.takeBytes())) as Json;
+  }
+}
+
+List<Json> objects(Json result, String field) =>
+    ((result[field] as List?) ?? const []).cast<Json>();
+
+bool validTargetIP(String value) {
+  final ip = InternetAddress.tryParse(value);
+  if (ip == null || value.contains('%') || ip.isMulticast) return false;
+  return ip.address != '0.0.0.0' &&
+      ip.address != '::' &&
+      ip.address != '255.255.255.255';
+}
