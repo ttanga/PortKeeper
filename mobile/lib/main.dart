@@ -221,9 +221,6 @@ class _EnrollmentDialogState extends State<EnrollmentDialog> {
           hint: 'https://server.example.com:8083',
           helper: 'HTTPS address of the PortKeeper admin API, not the SSH address.'),
         const SizedBox(height: 12),
-        field(5, 'Verified SSH host fingerprint',
-          hint: 'SHA256:...',
-          helper: 'Verify independently on the server before connecting.'),
         if (widget.install) ...[
           field(9, 'Pinned stable release tag'),
           field(10, 'Verified installer SHA256'),
@@ -317,7 +314,10 @@ class _HomeState extends State<Home> {
       }
       final host = values[2].trim();
       final sshPort = int.tryParse(values[3]) ?? 0;
-      final fingerprint = values[5].trim();
+      final fingerprint = await discoverSSHHostKey(
+        host, sshPort, values[4].trim(),
+      );
+      if (!mounted) return;
       if (profiles.any(
         (p) =>
             p.sshHost == host.toLowerCase() &&
@@ -327,6 +327,21 @@ class _HomeState extends State<Home> {
         throw const FormatException(
           'The SSH fingerprint differs from the saved host. Verify an intentional host-key rotation before replacing the saved profile.',
         );
+      }
+      final knownHost = profiles.any(
+        (p) => p.sshHost == host.toLowerCase() &&
+            p.sshPort == sshPort && p.sshFingerprint == fingerprint,
+      );
+      if (!knownHost) {
+        final trusted = await confirm(
+          context,
+          'Verify SSH server',
+          'Host: $host:$sshPort\n\n$fingerprint\n\n'
+          'Compare this fingerprint with the SSH host key fingerprint '
+          'from your trusted server console before confirming. '
+          'No SSH credentials have been sent.',
+        );
+        if (!trusted || !mounted) return;
       }
       final profile = await enroll(
         label: values[0].trim(),
