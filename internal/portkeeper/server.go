@@ -1,7 +1,6 @@
 package portkeeper
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -12,16 +11,20 @@ import (
 )
 
 type Server struct {
+	bootID       string
+	digestNonces map[string]digestNonce
+	adminNonces  map[string]time.Time
+
 	trustedProxies []string
-	guidPorts map[string]uint16
-	rules []AccessRule
-	interfaces []string
-	ttl       time.Duration
-	firewall  Firewall
-	store     StateStore
-	limiter   *RateLimiter
-	mu        sync.Mutex
-	entries   map[string]AccessState
+	guidPorts      map[string]uint16
+	rules          []AccessRule
+	interfaces     []string
+	ttl            time.Duration
+	firewall       Firewall
+	store          StateStore
+	limiter        *RateLimiter
+	mu             sync.Mutex
+	entries        map[string]AccessState
 }
 
 type AccessResponse struct {
@@ -32,9 +35,13 @@ type AccessResponse struct {
 }
 
 func NewServer(cfg Config, ttl time.Duration, fw Firewall, store StateStore, entries []AccessState) *Server {
+	cfg.Access = append([]AccessRule(nil), cfg.Access...)
+	_ = normalizePortIdentity(&cfg)
 	guidPorts := make(map[string]uint16, len(cfg.Access))
 	for _, rule := range cfg.Access {
-		guidPorts[rule.GUID] = rule.Port
+		if rule.GUID != "" {
+			guidPorts[rule.GUID] = rule.Port
+		}
 	}
 	rateLimitWindow, err := time.ParseDuration(cfg.RateLimitWindow)
 	if err != nil || rateLimitWindow <= 0 {
@@ -48,16 +55,20 @@ func NewServer(cfg Config, ttl time.Duration, fw Firewall, store StateStore, ent
 	for _, entry := range entries {
 		state[stateKey(entry.Port, entry.IP)] = entry
 	}
+	bootID, _ := randomID(24)
 	return &Server{
-		guidPorts: guidPorts,
+		bootID:         bootID,
+		digestNonces:   make(map[string]digestNonce),
+		adminNonces:    make(map[string]time.Time),
+		guidPorts:      guidPorts,
 		trustedProxies: append([]string(nil), cfg.TrustedProxies...),
-		rules: append([]AccessRule(nil), cfg.Access...),
-		interfaces: append([]string(nil), cfg.Firewall.ProtectedInterfaces...),
-		ttl:       ttl,
-		firewall:  fw,
-		store:     store,
-		limiter:   NewRateLimiter(rateLimitRequests, rateLimitWindow),
-		entries:   state,
+		rules:          append([]AccessRule(nil), cfg.Access...),
+		interfaces:     append([]string(nil), cfg.Firewall.ProtectedInterfaces...),
+		ttl:            ttl,
+		firewall:       fw,
+		store:          store,
+		limiter:        NewRateLimiter(rateLimitRequests, rateLimitWindow),
+		entries:        state,
 	}
 }
 
@@ -71,14 +82,20 @@ func (s *Server) ApplyConfig(cfg Config, ttl time.Duration) error {
 	defer s.mu.Unlock()
 
 	oldRules := append([]AccessRule(nil), s.rules...)
-	oldPortsSet := make(map[uint16]struct{}, len(s.guidPorts))
-	for _, port := range s.guidPorts {
-		oldPortsSet[port] = struct{}{}
+	oldPortsSet := make(map[uint16]struct{}, len(s.rules))
+	for _, rule := range s.rules {
+		oldPortsSet[rule.Port] = struct{}{}
+	}
+	cfg.Access = append([]AccessRule(nil), cfg.Access...)
+	if err := normalizePortIdentity(&cfg); err != nil {
+		return err
 	}
 	newPortsSet := make(map[uint16]struct{}, len(cfg.Access))
 	newGUIDPorts := make(map[string]uint16, len(cfg.Access))
 	for _, rule := range cfg.Access {
-		newGUIDPorts[rule.GUID] = rule.Port
+		if rule.GUID != "" {
+			newGUIDPorts[rule.GUID] = rule.Port
+		}
 		newPortsSet[rule.Port] = struct{}{}
 	}
 	unionPorts := make(map[uint16]struct{}, len(oldPortsSet)+len(newPortsSet))
@@ -162,35 +179,10 @@ func (s *Server) ApplyConfig(cfg Config, ttl time.Duration) error {
 
 // GrantAccess adds the requesting IP to the allowlist for a configured port.
 func (s *Server) GrantAccess(port uint16, ip net.IP) (time.Time, error) {
-	if ip == nil {
-		return time.Time{}, errors.New("invalid client IP")
-	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	configured := false
-	for _, configuredPort := range s.guidPorts {
-		if configuredPort == port { configured = true; break }
-	}
-	if !configured { return time.Time{}, errors.New("port is not configured") }
-
-	key := stateKey(port, ip.String())
-	previous, hadPrevious := s.entries[key]
-	expiresAt := time.Now().Add(s.ttl)
-	if err := s.firewall.Refresh(port, ip, s.ttl); err != nil {
-		return time.Time{}, fmt.Errorf("update firewall allowlist: %w", err)
-	}
-	s.entries[key] = AccessState{Port: port, IP: ip.String(), ExpiresAt: expiresAt}
-	if err := s.saveLocked(); err != nil {
-		if hadPrevious {
-			s.entries[key] = previous
-			if previous.ExpiresAt.After(time.Now()) { _ = s.firewall.Refresh(port, ip, time.Until(previous.ExpiresAt)) }
-		} else {
-			delete(s.entries, key)
-			_ = s.firewall.run("ipset", "del", setName(port, ip), ip.String())
-		}
-		return time.Time{}, fmt.Errorf("save access state: %w", err)
-	}
-	return expiresAt, nil
+	entry, err := s.grantLocked(port, ip, s.ttl, "", false)
+	return entry.ExpiresAt, err
 }
 
 // CurrentIPAccess returns active temporary grants for the given peer IP.
@@ -212,49 +204,13 @@ func stateKey(port uint16, ip string) string {
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		w.Header().Set("Allow", http.MethodGet)
-		w.WriteHeader(http.StatusMethodNotAllowed)
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	if strings.HasPrefix(r.URL.Path, automationGrantPrefix) {
+		s.digestGrant(w, r)
 		return
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	ip, err := requestIP(r, s.trustedProxies)
-	if err != nil {
-		http.Error(w, "invalid remote address", http.StatusBadRequest)
-		return
-	}
-
-	if allowed, retryAfter := s.limiter.Allow(ip.String(), time.Now()); !allowed {
-		w.Header().Set("Retry-After", fmt.Sprintf("%d", retryAfterSeconds(retryAfter)))
-		http.Error(w, "rate limit exceeded", http.StatusTooManyRequests)
-		return
-	}
-	guid := strings.Trim(r.URL.Path, "/")
-	if guid == "" || strings.Contains(guid, "/") {
-		http.NotFound(w, r)
-		return
-	}
-	port, ok := s.guidPorts[guid]
-	if !ok {
-		http.NotFound(w, r)
-		return
-	}
-
-	expiresAt := time.Now().Add(s.ttl)
-	if err := s.firewall.Refresh(port, ip, s.ttl); err != nil {
-		http.Error(w, "failed to update access", http.StatusInternalServerError)
-		return
-	}
-	entry := AccessState{Port: port, IP: ip.String(), ExpiresAt: expiresAt}
-	s.entries[stateKey(port, ip.String())] = entry
-	if err := s.saveLocked(); err != nil {
-		http.Error(w, "failed to save access state", http.StatusInternalServerError)
-		return
-	}
-
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(AccessResponse{Status: "ok", IP: ip.String(), Port: port, ExpiresIn: int64(s.ttl.Seconds())})
+	s.legacyGrant(w, r)
 }
 
 func (s *Server) clientIP(r *http.Request) (net.IP, error) {
@@ -265,18 +221,17 @@ func (s *Server) clientIP(r *http.Request) (net.IP, error) {
 
 func requestIP(r *http.Request, trustedProxies []string) (net.IP, error) {
 	peer, err := remoteIP(r.RemoteAddr)
-	if err != nil { return nil, err }
-	for _, cidr := range trustedProxies {
-		_, network, err := net.ParseCIDR(cidr)
-		if err == nil && network.Contains(peer) {
-			values := r.Header.Values("X-Real-IP")
-			if len(values) == 1 {
-				if ip := net.ParseIP(strings.TrimSpace(values[0])); ip != nil {
-					return ip, nil
-				}
+	if err != nil {
+		return nil, err
+	}
+	if trustedProxy(peer, trustedProxies) {
+		values := r.Header.Values("X-Real-IP")
+		if len(values) == 1 {
+			if ip, err := parseGrantIP(values[0]); err == nil {
+				return ip, nil
 			}
-			return nil, errors.New("trusted proxy must provide one valid X-Real-IP")
 		}
+		return nil, errors.New("trusted proxy must provide one valid X-Real-IP")
 	}
 	return peer, nil
 }

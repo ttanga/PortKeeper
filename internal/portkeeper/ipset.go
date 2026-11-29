@@ -9,10 +9,12 @@ import (
 	"time"
 )
 
-type Firewall struct { runCommand func(string, ...string) error }
+type Firewall struct{ runCommand func(string, ...string) error }
 
 func (f Firewall) run(name string, args ...string) error {
-	if f.runCommand != nil { return f.runCommand(name, args...) }
+	if f.runCommand != nil {
+		return f.runCommand(name, args...)
+	}
 	cmd := exec.Command(name, args...)
 	output, err := cmd.CombinedOutput()
 	if err != nil {
@@ -50,7 +52,9 @@ func (f Firewall) EnsureRulesOnInterfaces(rules []AccessRule, interfaces []strin
 			ports = append(ports, rule.Port)
 			seenPorts[rule.Port] = true
 		}
-		if seenNetworks[rule.Port] == nil { seenNetworks[rule.Port] = make(map[string]bool) }
+		if seenNetworks[rule.Port] == nil {
+			seenNetworks[rule.Port] = make(map[string]bool)
+		}
 		for _, cidr := range rule.AllowedNetworks {
 			if !seenNetworks[rule.Port][cidr] {
 				permanent[rule.Port] = append(permanent[rule.Port], cidr)
@@ -95,36 +99,46 @@ func (f Firewall) ensure(ports []uint16, permanent map[uint16][]string, interfac
 
 	// Scope every policy rule, leaving the existing INPUT jump as a dispatcher.
 	// Unmatched interfaces return to INPUT and continue through the host firewall.
-	if len(interfaces) == 0 { interfaces = []string{""} }
+	if len(interfaces) == 0 {
+		interfaces = []string{""}
+	}
 	for _, iface := range interfaces {
 		appendRule := func(command string, args ...string) error {
 			prefix := []string{"-A", "PORTKEEPER"}
-			if iface != "" { prefix = append(prefix, "-i", iface) }
+			if iface != "" {
+				prefix = append(prefix, "-i", iface)
+			}
 			return f.run(command, append(prefix, args...)...)
 		}
-	for _, port := range ports {
-		p := strconv.Itoa(int(port))
-		for _, cidr := range permanent[port] {
-			ip, _, err := net.ParseCIDR(cidr)
-			if err != nil { return fmt.Errorf("invalid permanent CIDR %q for port %d: %w", cidr, port, err) }
-			command := "iptables"
-			if ip.To4() == nil { command = "ip6tables" }
-			if err := appendRule(command, "-p", "tcp", "--dport", p,
-				"-s", cidr, "-j", "ACCEPT"); err != nil { return err }
+		for _, port := range ports {
+			p := strconv.Itoa(int(port))
+			for _, cidr := range permanent[port] {
+				ip, _, err := net.ParseCIDR(cidr)
+				if err != nil {
+					return fmt.Errorf("invalid permanent CIDR %q for port %d: %w", cidr, port, err)
+				}
+				command := "iptables"
+				if ip.To4() == nil {
+					command = "ip6tables"
+				}
+				if err := appendRule(command, "-p", "tcp", "--dport", p,
+					"-s", cidr, "-j", "ACCEPT"); err != nil {
+					return err
+				}
+			}
+			if err := appendRule("iptables", "-p", "tcp", "--dport", p, "-m", "set", "--match-set", fmt.Sprintf("pk_%d_v4", port), "src", "-j", "ACCEPT"); err != nil {
+				return err
+			}
+			if err := appendRule("iptables", "-p", "tcp", "--dport", p, "-j", "DROP"); err != nil {
+				return err
+			}
+			if err := appendRule("ip6tables", "-p", "tcp", "--dport", p, "-m", "set", "--match-set", fmt.Sprintf("pk_%d_v6", port), "src", "-j", "ACCEPT"); err != nil {
+				return err
+			}
+			if err := appendRule("ip6tables", "-p", "tcp", "--dport", p, "-j", "DROP"); err != nil {
+				return err
+			}
 		}
-		if err := appendRule("iptables", "-p", "tcp", "--dport", p, "-m", "set", "--match-set", fmt.Sprintf("pk_%d_v4", port), "src", "-j", "ACCEPT"); err != nil {
-			return err
-		}
-		if err := appendRule("iptables", "-p", "tcp", "--dport", p, "-j", "DROP"); err != nil {
-			return err
-		}
-		if err := appendRule("ip6tables", "-p", "tcp", "--dport", p, "-m", "set", "--match-set", fmt.Sprintf("pk_%d_v6", port), "src", "-j", "ACCEPT"); err != nil {
-			return err
-		}
-		if err := appendRule("ip6tables", "-p", "tcp", "--dport", p, "-j", "DROP"); err != nil {
-			return err
-		}
-	}
 	}
 
 	if err := f.ensureJump("iptables"); err != nil {
@@ -143,13 +157,11 @@ func (f Firewall) ensureJump(command string) error {
 func (f Firewall) Refresh(port uint16, ip net.IP, ttl time.Duration) error {
 	name := setName(port, ip)
 	address := ip.String()
-	// Delete first so the timeout is refreshed for an existing element too.
-	_ = f.run("ipset", "del", name, address)
-	seconds := int(ttl / time.Second)
-	if seconds < 1 {
-		seconds = 1
+	seconds := int64(1)
+	if ttl > 0 {
+		seconds = int64((ttl-1)/time.Second) + 1
 	}
-	return f.run("ipset", "add", name, address, "timeout", strconv.Itoa(seconds))
+	return f.run("ipset", "add", name, address, "timeout", strconv.FormatInt(seconds, 10), "-exist")
 }
 
 func (f Firewall) FlushPort(port uint16) error {

@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
-	"crypto/tls"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -22,7 +21,6 @@ import (
 	"time"
 
 	webadmin "github.com/ttanga/PortKeeper/web/admin"
-	"gopkg.in/yaml.v3"
 )
 
 const (
@@ -96,9 +94,9 @@ func CreateAdminCredentials(username, password string) error {
 		return fmt.Errorf("generate session secret: %w", err)
 	}
 	creds := adminCredentials{
-		Username: username,
-		Salt: hex.EncodeToString(salt),
-		PasswordHash: hex.EncodeToString(derivePassword([]byte(password), salt, passwordIterations)),
+		Username:      username,
+		Salt:          hex.EncodeToString(salt),
+		PasswordHash:  hex.EncodeToString(derivePassword([]byte(password), salt, passwordIterations)),
 		SessionSecret: base64.RawURLEncoding.EncodeToString(secret),
 	}
 	data, err := json.MarshalIndent(creds, "", "  ")
@@ -106,17 +104,6 @@ func CreateAdminCredentials(username, password string) error {
 		return err
 	}
 	if err := os.MkdirAll(filepath.Dir(adminCredentialsPath), 0750); err != nil {
-		return err
-	}
-	tmp := adminCredentialsPath + ".tmp"
-	if err := os.WriteFile(tmp, data, 0640); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, adminCredentialsPath); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	if err := os.Chmod(adminCredentialsPath, 0640); err != nil {
 		return err
 	}
 	group, err := user.LookupGroup("portkeeper")
@@ -127,10 +114,28 @@ func CreateAdminCredentials(username, password string) error {
 	if err != nil {
 		return fmt.Errorf("parse portkeeper group id: %w", err)
 	}
-	if err := os.Chown(adminCredentialsPath, 0, gid); err != nil {
+	tmp, err := os.CreateTemp(filepath.Dir(adminCredentialsPath), ".admin-credentials-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	defer tmp.Close()
+	if _, err := tmp.Write(data); err != nil {
+		return err
+	}
+	if err := tmp.Chown(0, gid); err != nil {
 		return fmt.Errorf("set admin credentials ownership: %w", err)
 	}
-	return nil
+	if err := tmp.Chmod(0640); err != nil {
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), adminCredentialsPath)
 }
 
 func derivePassword(password, salt []byte, iterations int) []byte {
@@ -153,9 +158,19 @@ func derivePassword(password, salt []byte, iterations int) []byte {
 }
 
 func NewAdminHandler(configPath string, service *Server) (http.Handler, error) {
-	data, err := os.ReadFile(adminCredentialsPath)
+	return newAdminHandler(configPath, service, adminCredentialsPath)
+}
+
+func newAdminHandler(configPath string, service *Server, credentialsPath string) (http.Handler, error) {
+	data, err := os.ReadFile(credentialsPath)
+	if os.IsNotExist(err) {
+		controller := &adminController{configPath: configPath, service: service}
+		mux := http.NewServeMux()
+		mux.Handle(adminPrefix, service.signedAdmin(controller.v2Admin))
+		return service.secureBrowserRequest(securityHeaders(mux)), nil
+	}
 	if err != nil {
-		return nil, fmt.Errorf("read admin credentials (%s): %w; create an administrator with -admin-create", adminCredentialsPath, err)
+		return nil, fmt.Errorf("read admin credentials (%s): %w; create an administrator with -admin-create", credentialsPath, err)
 	}
 	var creds adminCredentials
 	if err := json.Unmarshal(data, &creds); err != nil {
@@ -256,6 +271,9 @@ func NewAdminHandler(configPath string, service *Server) (http.Handler, error) {
 	mux.Handle("/api/access/current-ip", controller.authorize(creds.Username, secret, sessions, http.HandlerFunc(controller.grantCurrentIPHandler)))
 	mux.Handle("/api/access/current-ip/status", controller.authorize(creds.Username, secret, sessions, http.HandlerFunc(controller.currentIPStatusHandler)))
 
+	mux.Handle("/api/v2/browser/", controller.authorize(creds.Username, secret, sessions, controller.v2Browser("browser:"+creds.Username)))
+	mux.Handle(adminPrefix, service.signedAdmin(controller.v2Admin))
+
 	staticFS, err := webadmin.SubFS()
 	if err != nil {
 		return nil, err
@@ -275,7 +293,7 @@ func NewAdminHandler(configPath string, service *Server) (http.Handler, error) {
 		}
 		http.ServeFileFS(w, r, staticFS, "index.html")
 	}))
-	return securityHeaders(mux), nil
+	return service.secureBrowserRequest(securityHeaders(mux)), nil
 }
 
 func (c *adminController) authorize(username string, secret []byte, sessions *adminSessions, next http.Handler) http.Handler {
@@ -296,6 +314,7 @@ func (c *adminController) configHandler(w http.ResponseWriter, r *http.Request) 
 			http.Error(w, "failed to read configuration", http.StatusInternalServerError)
 			return
 		}
+		w.Header().Set("ETag", strconv.Quote(configRevision(cfg)))
 		writeAdminJSON(w, http.StatusOK, cfg)
 	case http.MethodPut:
 		if !validBrowserMutation(r) {
@@ -315,6 +334,29 @@ func (c *adminController) configHandler(w http.ResponseWriter, r *http.Request) 
 			http.Error(w, "failed to read current configuration", http.StatusInternalServerError)
 			return
 		}
+		if match := r.Header.Get("If-Match"); match != "" && match != strconv.Quote(configRevision(current)) {
+			http.Error(w, "configuration changed; reload before saving", http.StatusPreconditionFailed)
+			return
+		}
+		// Port permissions follow the TCP port across edits to its legacy aliases.
+		// A newly created port gets a fresh identity even if its number was used before.
+		byPort := make(map[uint16]string)
+		for _, rule := range current.Access {
+			byPort[rule.Port] = rule.PortID
+		}
+		for i := range next.Access {
+			rule := &next.Access[i]
+			id := byPort[rule.Port]
+			if id == "" {
+				id, err = randomID(18)
+				if err != nil {
+					http.Error(w, "failed to allocate port ID", http.StatusInternalServerError)
+					return
+				}
+				byPort[rule.Port] = id
+			}
+			rule.PortID = id
+		}
 		// Listener, state storage and admin transport are host-level settings.
 		next.ListenAddr = current.ListenAddr
 		if next.TrustedProxies == nil {
@@ -331,34 +373,11 @@ func (c *adminController) configHandler(w http.ResponseWriter, r *http.Request) 
 		restartRequired := next.Admin.HTTPS != current.Admin.HTTPS ||
 			next.Admin.TLSCertFile != current.Admin.TLSCertFile ||
 			next.Admin.TLSKeyFile != current.Admin.TLSKeyFile
-		if next.Admin.Enabled && next.Admin.HTTPS {
-			if _, err := tls.LoadX509KeyPair(next.Admin.TLSCertFile, next.Admin.TLSKeyFile); err != nil {
-				http.Error(w, "invalid or unreadable TLS certificate/key: "+err.Error(), http.StatusBadRequest)
-				return
-			}
-		}
-		oldData, err := os.ReadFile(c.configPath)
-		if err != nil {
-			http.Error(w, "failed to read configuration file", http.StatusInternalServerError)
+		if err := c.persistConfig(next, ttl, next.Version == 2); err != nil {
+			http.Error(w, "configuration save or apply failed", http.StatusInternalServerError)
 			return
 		}
-		if err := c.backupConfig(oldData); err != nil {
-			http.Error(w, "failed to back up current configuration", http.StatusInternalServerError)
-			return
-		}
-		encoded, err := yaml.Marshal(next)
-		if err == nil {
-			err = os.WriteFile(c.configPath, encoded, 0640)
-		}
-		if err != nil {
-			http.Error(w, "failed to save configuration; check config.yaml ownership and mode 0660", http.StatusInternalServerError)
-			return
-		}
-		if err := c.service.ApplyConfig(next, ttl); err != nil {
-			_ = os.WriteFile(c.configPath, oldData, 0640)
-			http.Error(w, "configuration apply failed; previous config restored: "+err.Error(), http.StatusInternalServerError)
-			return
-		}
+		w.Header().Set("ETag", strconv.Quote(configRevision(next)))
 		writeAdminJSON(w, http.StatusOK, map[string]any{"saved": true, "restart_required": restartRequired, "config": next})
 	default:
 		w.Header().Set("Allow", "GET, PUT")
@@ -408,7 +427,9 @@ func (c *adminController) grantCurrentIPHandler(w http.ResponseWriter, r *http.R
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
-	var input struct { Port uint16 `json:"port"` }
+	var input struct {
+		Port uint16 `json:"port"`
+	}
 	if err := json.NewDecoder(r.Body).Decode(&input); err != nil || input.Port == 0 {
 		http.Error(w, "invalid port", http.StatusBadRequest)
 		return
@@ -454,15 +475,16 @@ func (c *adminController) currentIPStatusHandler(w http.ResponseWriter, r *http.
 }
 
 func validBrowserMutation(r *http.Request) bool {
-	if r.Header.Get("X-PortKeeper-Request") != "1" {
+	values := r.Header.Values("X-PortKeeper-Request")
+	if len(values) != 1 || values[0] != "1" {
 		return false
 	}
-	origin := r.Header.Get("Origin")
-	if origin == "" {
+	origins := r.Header.Values("Origin")
+	if len(origins) != 1 {
 		return false
 	}
-	parsed, err := url.Parse(origin)
-	if err != nil || parsed.Host == "" || !strings.EqualFold(parsed.Host, r.Host) {
+	parsed, err := url.Parse(origins[0])
+	if err != nil || parsed.Host == "" || parsed.User != nil || parsed.Path != "" || parsed.RawQuery != "" || parsed.Fragment != "" || !strings.EqualFold(parsed.Host, r.Host) {
 		return false
 	}
 	if r.TLS != nil && parsed.Scheme != "https" {

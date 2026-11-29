@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net"
 	"os"
-	"path/filepath"
 	"time"
 )
 
@@ -13,6 +12,8 @@ type AccessState struct {
 	Port      uint16    `json:"port"`
 	IP        string    `json:"ip"`
 	ExpiresAt time.Time `json:"expires_at"`
+	Comment   string    `json:"comment,omitempty"`
+	Manual    bool      `json:"manual,omitempty"`
 }
 
 type StateStore struct {
@@ -35,21 +36,7 @@ func (s StateStore) Load() ([]AccessState, error) {
 }
 
 func (s StateStore) Save(entries []AccessState) error {
-	if err := os.MkdirAll(filepath.Dir(s.Path), 0750); err != nil {
-		return fmt.Errorf("create state directory: %w", err)
-	}
-	data, err := json.MarshalIndent(entries, "", "  ")
-	if err != nil {
-		return fmt.Errorf("encode state: %w", err)
-	}
-	tmp := s.Path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0600); err != nil {
-		return fmt.Errorf("write state: %w", err)
-	}
-	if err := os.Rename(tmp, s.Path); err != nil {
-		return fmt.Errorf("replace state: %w", err)
-	}
-	return nil
+	return writePrivateJSON(s.Path, entries)
 }
 
 func RestoreState(fw Firewall, entries []AccessState) ([]AccessState, error) {
@@ -60,6 +47,7 @@ func RestoreState(fw Firewall, entries []AccessState) ([]AccessState, error) {
 		if ip == nil || entry.ExpiresAt.IsZero() || !entry.ExpiresAt.After(now) {
 			continue
 		}
+		entry.IP = ip.String()
 		if err := fw.Refresh(entry.Port, ip, time.Until(entry.ExpiresAt)); err != nil {
 			return nil, err
 		}

@@ -16,16 +16,17 @@ type FirewallConfig struct {
 }
 
 type Config struct {
-	TrustedProxies []string `yaml:"trusted_proxies" json:"trusted_proxies"`
-	Firewall FirewallConfig `yaml:"firewall,omitempty" json:"firewall,omitempty"`
-	ListenAddr        string       `yaml:"listen_addr" json:"listen_addr"`
-	PublicBaseURL     string       `yaml:"public_base_url" json:"public_base_url"`
-	DefaultTTL        string       `yaml:"default_ttl" json:"default_ttl"`
-	StateFile         string       `yaml:"state_file" json:"state_file"`
-	RateLimitRequests int          `yaml:"rate_limit_requests" json:"rate_limit_requests"`
-	RateLimitWindow   string       `yaml:"rate_limit_window" json:"rate_limit_window"`
-	Access            []AccessRule `yaml:"access" json:"access"`
-	Admin             AdminConfig  `yaml:"admin" json:"admin"`
+	Version           int            `yaml:"version,omitempty" json:"version,omitempty"`
+	TrustedProxies    []string       `yaml:"trusted_proxies" json:"trusted_proxies"`
+	Firewall          FirewallConfig `yaml:"firewall,omitempty" json:"firewall,omitempty"`
+	ListenAddr        string         `yaml:"listen_addr" json:"listen_addr"`
+	PublicBaseURL     string         `yaml:"public_base_url" json:"public_base_url"`
+	DefaultTTL        string         `yaml:"default_ttl" json:"default_ttl"`
+	StateFile         string         `yaml:"state_file" json:"state_file"`
+	RateLimitRequests int            `yaml:"rate_limit_requests" json:"rate_limit_requests"`
+	RateLimitWindow   string         `yaml:"rate_limit_window" json:"rate_limit_window"`
+	Access            []AccessRule   `yaml:"access" json:"access"`
+	Admin             AdminConfig    `yaml:"admin" json:"admin"`
 }
 
 type AdminConfig struct {
@@ -37,10 +38,13 @@ type AdminConfig struct {
 }
 
 type AccessRule struct {
-	ServiceName string `yaml:"service_name,omitempty" json:"service_name,omitempty"`
-	Path string `yaml:"path,omitempty" json:"path,omitempty"`
-	GUID string `yaml:"guid" json:"guid"`
-	Port uint16 `yaml:"port" json:"port"`
+	PortID          string   `yaml:"port_id,omitempty" json:"port_id,omitempty"`
+	LegacyMode      string   `yaml:"legacy_mode,omitempty" json:"legacy_mode,omitempty"`
+	LegacyClients   []string `yaml:"legacy_clients,omitempty" json:"legacy_clients,omitempty"`
+	ServiceName     string   `yaml:"service_name,omitempty" json:"service_name,omitempty"`
+	Path            string   `yaml:"path,omitempty" json:"path,omitempty"`
+	GUID            string   `yaml:"guid" json:"guid"`
+	Port            uint16   `yaml:"port" json:"port"`
 	AllowedNetworks []string `yaml:"allowed_networks,omitempty" json:"allowed_networks,omitempty"`
 }
 
@@ -63,7 +67,9 @@ func ParseConfig(data []byte) (Config, time.Duration, error) {
 func ValidateConfig(cfg Config) (Config, time.Duration, error) {
 	for i, cidr := range cfg.TrustedProxies {
 		_, network, err := net.ParseCIDR(strings.TrimSpace(cidr))
-		if err != nil { return Config{}, 0, fmt.Errorf("trusted_proxies[%d] must be a valid CIDR", i) }
+		if err != nil {
+			return Config{}, 0, fmt.Errorf("trusted_proxies[%d] must be a valid CIDR", i)
+		}
 		cfg.TrustedProxies[i] = network.String()
 	}
 	seenInterfaces := map[string]bool{}
@@ -74,7 +80,9 @@ func ValidateConfig(cfg Config) (Config, time.Duration, error) {
 		if _, err := net.InterfaceByName(name); err != nil {
 			return Config{}, 0, fmt.Errorf("protected interface %q: %w", name, err)
 		}
-		if seenInterfaces[name] { return Config{}, 0, fmt.Errorf("duplicate protected interface %q", name) }
+		if seenInterfaces[name] {
+			return Config{}, 0, fmt.Errorf("duplicate protected interface %q", name)
+		}
 		seenInterfaces[name] = true
 	}
 	if cfg.ListenAddr == "" {
@@ -114,24 +122,36 @@ func ValidateConfig(cfg Config) (Config, time.Duration, error) {
 	if cfg.RateLimitRequests < 1 {
 		return Config{}, 0, fmt.Errorf("rate_limit_requests must be at least 1")
 	}
-	if len(cfg.Access) == 0 {
+	if cfg.Version < 0 || cfg.Version > 2 {
+		return Config{}, 0, fmt.Errorf("unsupported configuration version")
+	}
+	if len(cfg.Access) == 0 && cfg.Version < 2 {
 		return Config{}, 0, fmt.Errorf("access must contain at least one GUID/port mapping")
+	}
+	if err := normalizePortIdentity(&cfg); err != nil {
+		return Config{}, 0, err
 	}
 	seenGUID := make(map[string]struct{}, len(cfg.Access))
 	for i, rule := range cfg.Access {
 		cfg.Access[i].ServiceName = strings.TrimSpace(rule.ServiceName)
-		if rule.Path == "" { cfg.Access[i].Path = "/" } else {
-			if !strings.HasPrefix(rule.Path, "/") || strings.HasPrefix(rule.Path, "//") || strings.ContainsAny(rule.Path, "?#\\") || strings.ContainsAny(rule.Path, "\r\n\t") { return Config{}, 0, fmt.Errorf("access[%d].path must be a relative URL path starting with /, without query or fragment", i) }
+		if rule.Path == "" {
+			cfg.Access[i].Path = "/"
+		} else {
+			if !strings.HasPrefix(rule.Path, "/") || strings.HasPrefix(rule.Path, "//") || strings.ContainsAny(rule.Path, "?#\\") || strings.ContainsAny(rule.Path, "\r\n\t") {
+				return Config{}, 0, fmt.Errorf("access[%d].path must be a relative URL path starting with /, without query or fragment", i)
+			}
 			cfg.Access[i].Path = rule.Path
 		}
-		if len([]rune(cfg.Access[i].ServiceName)) > 120 { return Config{}, 0, fmt.Errorf("access[%d].service_name must contain at most 120 characters", i) }
-		if rule.GUID == "" {
+		if len([]rune(cfg.Access[i].ServiceName)) > 120 {
+			return Config{}, 0, fmt.Errorf("access[%d].service_name must contain at most 120 characters", i)
+		}
+		if rule.GUID == "" && rule.LegacyMode != "disabled" {
 			return Config{}, 0, fmt.Errorf("access[%d].guid is empty", i)
 		}
 		if rule.Port == 0 {
 			return Config{}, 0, fmt.Errorf("access[%d].port must be between 1 and 65535", i)
 		}
-		if _, ok := seenGUID[rule.GUID]; ok {
+		if _, ok := seenGUID[rule.GUID]; ok && rule.GUID != "" {
 			return Config{}, 0, fmt.Errorf("duplicate GUID in access[%d]", i)
 		}
 		seenGUID[rule.GUID] = struct{}{}
