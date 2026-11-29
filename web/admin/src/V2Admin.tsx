@@ -1,0 +1,400 @@
+import { useEffect, useState, type FormEvent } from "react";
+
+export type Rule = {
+  service_name?: string;
+  guid: string;
+  port: number;
+  port_id?: string;
+  path?: string;
+  allowed_networks?: string[];
+  legacy_mode?: "disabled" | "optional" | "required";
+  legacy_clients?: string[];
+};
+
+type API = (path: string, init?: RequestInit) => Promise<Response>;
+type Grant = { ip: string; expires_at: string; comment?: string };
+type Client = { id: string; name: string; ports: string[]; revoked: boolean; last_activity?: string; last_ip?: string };
+type Clients = { revision: number; clients: Client[] };
+type Issued = { id: string; ports: string[]; secret: string };
+type Audit = { time: string; method: string; actor?: string; verified: boolean; port?: number; source_ip?: string; target_ip?: string; result: string; reason?: string };
+
+const v2 = "/api/v2/browser";
+const json = (method: string, body: unknown): RequestInit => ({ method, body: JSON.stringify(body) });
+
+export function ManualGrants({ api, port, onChange }: { api: API; port: number; onChange: () => void }) {
+  const [entries, setEntries] = useState<Grant[]>([]);
+  const [max, setMax] = useState(0);
+  const [ip, setIP] = useState("");
+  const [hours, setHours] = useState("");
+  const [comment, setComment] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [status, setStatus] = useState("");
+  const path = v2 + "/grants/" + port;
+
+  async function load() {
+    const results = await (await api(path)).json() as { entries: Grant[]; max_ttl_seconds: number };
+    setEntries(results.entries);
+    setMax(results.max_ttl_seconds);
+  }
+
+  useEffect(() => {
+    void load().catch(e => setError(String(e)));
+  }, [port]);
+
+  async function change(action: "grant" | "renew" | "revoke", target: string) {
+    const operation = { grant: "Open access for", renew: "Renew access for", revoke: "Revoke all temporary access for" }[action];
+    if (!window.confirm(`${operation} ${target} on TCP port ${port}?`)) return;
+    setBusy(true);
+    setError("");
+    setStatus("");
+    try {
+      const body = action === "grant" ? { ip: target, ttl_seconds: hours ? Number(hours) * 3600 : 0, comment } : { ip: target };
+      const result = await (await api(path + (action === "renew" ? "/renew" : ""), json(action === "revoke" ? "DELETE" : "POST", body))).json() as Grant;
+      setStatus(action === "revoke" ? "Temporary access revoked." : `Access expires ${new Date(result.expires_at).toLocaleString()}.`);
+      await load();
+      onChange();
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    const target = ip.trim();
+    if (!/^[0-9a-f:.]+$/i.test(target) || (!target.includes(".") && !target.includes(":"))) {
+      setError("Enter one IPv4 or IPv6 address.");
+      return;
+    }
+    void change("grant", target);
+  }
+
+  return <div className="cidr-editor">
+    <h3>Open for another IP</h3>
+    <p className="muted">Anyone sharing the target IP can use the port. Revoking removes the entire temporary port and IP pair. Permanent CIDRs still apply.</p>
+    <form className="form-grid" onSubmit={submit}>
+      <label>Target IP<input spellCheck={false} autoComplete="off" required maxLength={45} value={ip} onChange={e => setIP(e.target.value)} /></label>
+      <label>Duration<select value={hours} onChange={e => setHours(e.target.value)}><option value="">Server default</option>{[1, 6, 24].filter(h => h * 3600 <= max).map(h => <option key={h} value={h}>{h} h</option>)}</select></label>
+      <label>Comment<input maxLength={256} value={comment} onChange={e => setComment(e.target.value)} /></label>
+      <div><button disabled={busy}>Open access</button></div>
+    </form>
+    {error && <p role="alert" className="error">{error}</p>}
+    {status && <p role="status">{status}</p>}
+    <h4>Active temporary access</h4>
+    {entries.length === 0 && <p className="muted">No active grants.</p>}
+    <ul>{entries.map(entry => <li key={entry.ip}>
+      <code>{entry.ip}</code> · {new Date(entry.expires_at).toLocaleString()} {entry.comment}
+      <div className="table-actions"><button className="secondary compact" disabled={busy} onClick={() => void change("renew", entry.ip)}>Renew</button>
+      <button className="secondary compact" disabled={busy} onClick={() => void change("revoke", entry.ip)}>Revoke</button></div>
+    </li>)}</ul>
+  </div>;
+}
+
+export function AutomationAdmin({ api, rules, origin, initialPort }: { api: API; rules: Rule[]; origin: string; initialPort: string }) {
+  const [registry, setRegistry] = useState<Clients>();
+  const [clientID, setClientID] = useState("");
+  const [name, setName] = useState("");
+  const [ports, setPorts] = useState<string[]>([]);
+  const [portID, setPortID] = useState(initialPort);
+  const [portClients, setPortClients] = useState<string[]>([]);
+  const [issued, setIssued] = useState<Issued>();
+  const [credentialPort, setCredentialPort] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const unique = [...new Map(rules.filter(r => r.port_id).map(rule => [rule.port_id!, rule])).values()];
+  const active = registry?.clients.filter(client => !client.revoked) ?? [];
+
+  function selectClient(client?: Client) {
+    setClientID(client?.id ?? "");
+    setName(client?.name ?? "");
+    setPorts(client?.ports ?? []);
+  }
+
+  function selectPort(id: string, data = registry) {
+    setPortID(id);
+    setPortClients(data?.clients.filter(c => !c.revoked && c.ports.includes(id)).map(c => c.id) ?? []);
+  }
+
+  async function load(id = clientID) {
+    const data = await (await api(v2 + "/clients")).json() as Clients;
+    setRegistry(data);
+    selectClient(data.clients.find(client => client.id === id && !client.revoked));
+    selectPort(portID, data);
+  }
+
+  useEffect(() => {
+    void load().catch(e => setError(String(e)));
+  }, []);
+
+  async function mutate(action: "save" | "rotate" | "revoke" | "assign") {
+    if (!registry) return;
+    if ((action === "rotate" || action === "revoke") && !window.confirm("This invalidates the previous secret. Existing grants can last until expiry. Continue?")) return;
+    setIssued(undefined);
+    setError("");
+    setBusy(true);
+    try {
+      const revision = registry.revision;
+      if (action === "assign") {
+        await api(v2 + "/ports/" + portID + "/clients", json("PUT", { revision, clients: portClients }));
+        await load();
+        return;
+      }
+      const route = v2 + "/clients" + (clientID ? "/" + clientID : "");
+      const result = await (await api(
+        route + (action === "rotate" ? "/rotate" : ""),
+        action === "save" ? json(clientID ? "PUT" : "POST", { revision, name, ports }) :
+          json(action === "revoke" ? "DELETE" : "POST", { revision })
+      )).json() as { client: Client; secret?: string };
+      if (result.secret) {
+        setIssued({ id: result.client.id, ports: result.client.ports, secret: result.secret });
+        setCredentialPort(result.client.ports[0] ?? "");
+      }
+      await load(result.client.id);
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function toggle(items: string[], id: string): string[] {
+    return items.includes(id) ? items.filter(x => x !== id) : [...items, id];
+  }
+
+  const url = credentialPort && origin.startsWith("https://") ? origin.replace(/\/+$/, "") + "/api/v2/automation/grant/" + credentialPort : "";
+  const curlConfig = issued && url ? `digest\nrequest = "POST"\nuser = "${issued.id}:${issued.secret}"\nurl = "${url}"\n` : "";
+  const command = issued && url ? `curl --digest --request POST --user "${issued.id}:${issued.secret}" "${url}"` : "";
+
+  function download() {
+    const href = URL.createObjectURL(new Blob([curlConfig], { type: "text/plain" }));
+    const anchor = document.createElement("a");
+    anchor.href = href;
+    anchor.download = "portkeeper.curl";
+    anchor.click();
+    URL.revokeObjectURL(href);
+  }
+
+  return <section className="panel">
+    <h2>Automation clients</h2>
+    {error && <p role="alert" className="error">{error}</p>}
+    <button className="secondary compact" disabled={busy} onClick={() => void load().catch(e => setError(String(e)))}>Reload saved clients</button>
+    <form onSubmit={e => { e.preventDefault(); void mutate("save"); }}>
+      <label>Client<select value={clientID} onChange={e => { setIssued(undefined); selectClient(active.find(x => x.id === e.target.value)); }}>
+        <option value="">New client</option>{active.map(client => <option key={client.id} value={client.id}>{client.name} · {client.id}</option>)}
+      </select></label>
+      <label>Name<input maxLength={120} required value={name} onChange={e => setName(e.target.value)} /></label>
+      {active.find(c => c.id === clientID)?.last_activity && <p>Last request {active.find(c => c.id === clientID)?.last_activity} · {active.find(c => c.id === clientID)?.last_ip}</p>}
+      <fieldset><legend>Allowed ports</legend>
+        <button type="button" className="secondary compact" onClick={() => setPorts(unique.map(p => p.port_id!))}>Add all current ports</button>
+        {unique.map(rule => <label key={rule.port_id}><input type="checkbox" checked={ports.includes(rule.port_id!)} onChange={() => setPorts(toggle(ports, rule.port_id!))} /> {rule.service_name || rule.port} · TCP {rule.port}</label>)}
+      </fieldset>
+      <div className="table-actions">
+        <button disabled={busy || !registry}>Save client</button>
+        {clientID && <><button type="button" className="secondary compact" disabled={busy} onClick={() => void mutate("rotate")}>Rotate secret</button>
+        <button type="button" className="secondary compact" disabled={busy} onClick={() => void mutate("revoke")}>Revoke</button></>}
+      </div>
+    </form>
+    {issued && <section>
+      <h3>Save this secret now</h3><p>It is shown once. Protect the curl config like a password.</p>
+      <label>Secret<input readOnly value={issued.secret} /></label>
+      <label>Port<select value={credentialPort} onChange={e => setCredentialPort(e.target.value)}>
+        <option value="">Choose a permitted port</option>{unique.filter(p => issued.ports.includes(p.port_id!)).map(p => <option value={p.port_id} key={p.port_id}>{p.service_name || p.port}</option>)}
+      </select></label>
+      {command && <><label>curl command<textarea readOnly value={command} /></label><button className="secondary" onClick={download}>Download curl config</button></>}
+      <button className="secondary" onClick={() => setIssued(undefined)}>Hide secret</button>
+    </section>}
+    <h3>Permissions by port</h3>
+    <label>Port<select value={portID} onChange={e => selectPort(e.target.value)}>
+      <option value="">Choose a port</option>{unique.map(p => <option key={p.port_id} value={p.port_id}>{p.service_name || p.port} · TCP {p.port}</option>)}
+    </select></label>
+    {portID && <fieldset><legend>Allowed clients</legend>
+      <button className="secondary compact" onClick={() => setPortClients(active.map(c => c.id))}>Add all current clients</button>
+      {active.map(c => <label key={c.id}><input type="checkbox" checked={portClients.includes(c.id)} onChange={() => setPortClients(toggle(portClients, c.id))} /> {c.name}</label>)}
+      <button disabled={busy} onClick={() => void mutate("assign")}>Save port permissions</button>
+    </fieldset>}
+  </section>;
+}
+
+export function AuditAdmin({ api }: { api: API }) {
+  const [events, setEvents] = useState<Audit[]>([]);
+  const [before, setBefore] = useState("");
+  const [filters, setFilters] = useState({ port: "", actor: "", method: "", result: "" });
+  const [error, setError] = useState("");
+  async function search(cursor = "") {
+    setError("");
+    const query = new URLSearchParams(Object.entries(filters).filter(([, value]) => value));
+    if (cursor) query.set("before", cursor);
+    try {
+      const result = await (await api(v2 + "/audit?" + query)).json() as { events: Audit[]; next_before: string };
+      setEvents(result.events);
+      setBefore(result.next_before);
+    } catch (e) {
+      setError(String(e));
+    }
+  }
+  useEffect(() => { void search(); }, []);
+  return <section className="panel">
+    <h2>Grant audit</h2>
+    <form className="form-grid" onSubmit={e => { e.preventDefault(); void search(); }}>
+      {(Object.keys(filters) as (keyof typeof filters)[]).map(key => <label key={key}>{key}<input value={filters[key]} onChange={e => setFilters({ ...filters, [key]: e.target.value })} /></label>)}
+      <div><button>Filter audit</button></div>
+    </form>
+    {error && <p role="alert" className="error">{error}</p>}
+    <ul>{events.map(event => <li key={event.time}><time>{new Date(event.time).toLocaleString()}</time> · {event.method} · {event.actor || "Unknown actor"}{event.actor && (event.verified ? " (verified)" : " (self-asserted)")} · {event.source_ip} → {event.target_ip} · TCP {event.port || "—"} · {event.result} {event.reason}</li>)}</ul>
+    {before && <button className="secondary" onClick={() => void search(before)}>Older events</button>}
+  </section>;
+}
+
+type Device = { id: string; name: string; created_at: string; revoked: boolean };
+type Update = { phase: string; installed: string; available?: string; message?: string; notes?: string };
+
+export function ServerAdmin({ api }: { api: API }) {
+  const [devices, setDevices] = useState<Device[]>([]);
+  const [capabilities, setCapabilities] = useState<string[]>([]);
+  const [update, setUpdate] = useState<Update>();
+  const [history, setHistory] = useState<Update[]>([]);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function refresh() {
+    const info = await (await api(v2 + "/info")).json() as { capabilities: string[] };
+    setCapabilities(info.capabilities);
+    const result = await (await api(v2 + "/devices")).json() as { devices: Device[] };
+    setDevices(result.devices);
+    if (info.capabilities.includes("updater")) {
+      const [status, recent] = await Promise.all([
+        api(v2 + "/update/status").then(response => response.json() as Promise<Update>),
+        api(v2 + "/update/history").then(response => response.json() as Promise<{ entries: Update[] }>),
+      ]);
+      setUpdate(status);
+      setHistory(recent.entries);
+    }
+  }
+
+  async function run(action: () => Promise<void>) {
+    setError("");
+    setBusy(true);
+    try { await action(); }
+    catch (e) { setError(String(e)); }
+    finally { setBusy(false); }
+  }
+
+  useEffect(() => { void run(refresh); }, []);
+
+  async function requestUpdate(install: boolean) {
+    if (install && !window.confirm(`Install verified update ${update?.available}? The server can temporarily disconnect.`)) return;
+    await api(v2 + "/update/" + (install ? "start" : "check"), { method: "POST" });
+    setUpdate(previous => previous && { ...previous, phase: "queued" });
+    for (let attempt = 0; attempt < 35; attempt++) {
+      await new Promise(resolve => window.setTimeout(resolve, 3000));
+      try {
+        const response = await api(v2 + "/update/status");
+        const status = await response.json() as Update;
+        setUpdate(status);
+        if (["available", "current", "succeeded", "failed", "rolled_back"].includes(status.phase)) {
+          await refresh();
+          return;
+        }
+      } catch {
+        // Restart briefly disconnects browser requests.
+      }
+    }
+    throw new Error("The updater is still running or the server disconnected. Sign in again if needed and refresh status.");
+  }
+
+  return <section className="panel">
+    <h2>Administrator devices</h2>
+    {error && <p role="alert" className="error">{error}</p>}
+    <button className="secondary compact" disabled={busy} onClick={() => void run(refresh)}>Refresh</button>
+    {devices.length === 0 && <p className="muted">No enrolled devices.</p>}
+    <ul>{devices.map(device => <li key={device.id}>
+      {device.name} · {device.id} · {new Date(device.created_at).toLocaleString()} {device.revoked ? "· Revoked" :
+        <button className="secondary compact" disabled={busy} onClick={() => {
+          if (window.confirm("Revoke this device's signed API access?")) void run(async () => {
+            await api(v2 + "/devices/" + device.id, { method: "DELETE" });
+            await refresh();
+          });
+        }}>Revoke</button>}
+    </li>)}</ul>
+    {capabilities.includes("updater") && <section>
+      <h3>Managed server update</h3>
+      {update && <p>Installed {update.installed} · {update.phase}{update.available ? ` · Available ${update.available}` : ""}</p>}
+      {update?.message && <p>{update.message}</p>}
+      {update?.notes && <p>{update.notes}</p>}
+      <div className="table-actions">
+        <button className="secondary compact" disabled={busy} onClick={() => void run(() => requestUpdate(false))}>Check for update</button>
+        <button disabled={busy || update?.phase !== "available"} onClick={() => void run(() => requestUpdate(true))}>Install update</button>
+      </div>
+      {history.length > 0 && <><h4>Update history</h4><ul>{[...history].reverse().map((entry, i) =>
+        <li key={i}>{entry.installed} · {entry.phase} · {entry.message}</li>)}</ul></>}
+    </section>}
+  </section>;
+}
+
+export function PortCreator({ api, onSave, onCancel }: { api: API; onSave: () => void; onCancel: () => void }) {
+  const [source, setSource] = useState<{ revision: string }>();
+  const [registry, setRegistry] = useState<Clients>();
+  const [port, setPort] = useState("");
+  const [name, setName] = useState("");
+  const [path, setPath] = useState("/");
+  const [cidrs, setCIDRs] = useState("");
+  const [selected, setSelected] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const active = registry?.clients.filter(c => !c.revoked) ?? [];
+
+  async function refresh() {
+    setError("");
+    setBusy(true);
+    try {
+      const [rules, clients] = await Promise.all([
+        api(v2 + "/ports").then(response => response.json() as Promise<{ revision: string }>),
+        api(v2 + "/clients").then(response => response.json() as Promise<Clients>),
+      ]);
+      setSource(rules);
+      setRegistry(clients);
+      setSelected(current => current.filter(id => clients.clients.some(c => c.id === id && !c.revoked)));
+    } catch (e) { setError(String(e)); }
+    finally { setBusy(false); }
+  }
+
+  useEffect(() => { void refresh(); }, []);
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    if (!source || !registry) return;
+    setBusy(true);
+    setError("");
+    try {
+      await api(v2 + "/ports", json("POST", {
+        revision: source.revision, client_revision: registry.revision, initial_clients: selected,
+        rules: [{ port: Number(port), service_name: name, path, allowed_networks: cidrs.split(/\r?\n/).map(x => x.trim()).filter(Boolean) }],
+      }));
+      onSave();
+    } catch (e) { setError(String(e)); }
+    finally { setBusy(false); }
+  }
+
+  return <form className="cidr-editor" onSubmit={save}>
+    <h3>Add protected port</h3>
+    {error && <p role="alert" className="error">{error}</p>}
+    <div className="form-grid">
+      <label>TCP port<input type="number" min="1" max="65535" value={port} onChange={e => setPort(e.target.value)} required /></label>
+      <label>Service<input maxLength={120} value={name} onChange={e => setName(e.target.value)} /></label>
+      <label>Service path<input value={path} onChange={e => setPath(e.target.value)} /></label>
+      <label>Permanent CIDRs<textarea rows={3} value={cidrs} onChange={e => setCIDRs(e.target.value)} /></label>
+    </div>
+    <fieldset><legend>Initial automation clients</legend>
+      <button type="button" className="secondary compact" disabled={busy || active.length === 0} onClick={() => setSelected(active.map(c => c.id))}>Add all active clients</button>
+      {active.map(client => <label key={client.id}><input type="checkbox" checked={selected.includes(client.id)}
+        onChange={e => setSelected(current => e.target.checked ? [...current, client.id] : current.filter(id => id !== client.id))} /> {client.name}</label>)}
+    </fieldset>
+    <div className="table-actions">
+      <button disabled={busy || !source || !registry}>Create port</button>
+      <button type="button" className="secondary compact" disabled={busy} onClick={() => void refresh()}>Reload revisions</button>
+      <button type="button" className="secondary compact" disabled={busy} onClick={onCancel}>Cancel</button>
+    </div>
+  </form>;
+}

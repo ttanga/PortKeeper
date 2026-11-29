@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useState, useRef, type FormEvent } from "react";
 
-type Rule = { service_name?: string; guid: string; port: number; path?: string; allowed_networks?: string[] };
+import { AuditAdmin, AutomationAdmin, ManualGrants, PortCreator, ServerAdmin, type Rule } from "./V2Admin";
+
 type AccessEntry = { port: number; ip: string; expires_at: string };
 type AccessStatus = { ip: string; entries: AccessEntry[] };
 
@@ -53,10 +54,14 @@ export default function App() {
   const [username, setUsername] = useState("admin");
   const [password, setPassword] = useState("");
   const [config, setConfig] = useState<Config | null>(null);
+  const [configTag, setConfigTag] = useState("");
   const [busy, setBusy] = useState(false);
   const [accessStatus, setAccessStatus] = useState<AccessStatus | null>(null);
   const [now, setNow] = useState(Date.now());
-  const [page, setPage] = useState<"rules" | "settings">("rules");
+  const [page, setPage] = useState<"rules" | "settings" | "automation" | "audit" | "server">("rules");
+  const [automationPort, setAutomationPort] = useState("");
+  const [createPort, setCreatePort] = useState(false);
+  const [grantRow, setGrantRow] = useState<number | null>(null);
   const [expandedRule, setExpandedRule] = useState<number | null>(null);
   const [expandedPath, setExpandedPath] = useState<number | null>(null);
   const importInput = useRef<HTMLInputElement>(null);
@@ -99,6 +104,7 @@ export default function App() {
     try {
       const response = await api("/api/config");
       setConfig(await response.json());
+      setConfigTag(response.headers.get("ETag") ?? "");
     } catch (e) { setError(String(e)); }
   }
 
@@ -115,9 +121,10 @@ export default function App() {
     if (!config) return;
     setBusy(true); setError(""); setMessage("");
     try {
-      const response = await api("/api/config", { method: "PUT", body: JSON.stringify({ ...config, trusted_proxies: (config.trusted_proxies ?? []).map(x => x.trim()).filter(Boolean) }) });
+      const response = await api("/api/config", { method: "PUT", headers: configTag ? { "If-Match": configTag } : {}, body: JSON.stringify({ ...config, access: config.access.map(rule => ({ ...rule, legacy_clients: rule.legacy_clients?.map(x => x.trim()).filter(Boolean) })), trusted_proxies: (config.trusted_proxies ?? []).map(x => x.trim()).filter(Boolean) }) });
       const result = await response.json();
       setConfig(result.config);
+      setConfigTag(response.headers.get("ETag") ?? "");
       setMessage("Конфигурация сохранена, правила firewall обновлены.");
     } catch (e) { setError(String(e)); }
     finally { setBusy(false); }
@@ -126,9 +133,12 @@ export default function App() {
   async function exportSettings() {
     setError(""); setMessage("");
     try {
-      const response = await api("/api/config");
-      const saved = await response.json() as Config;
-      const blob = new Blob([JSON.stringify({ format: "portkeeper-settings", version: 1, config: saved }, null, 2) + "\n"], { type: "application/json" });
+      const secure = window.location.protocol === "https:";
+      const response = await api(secure ? "/api/v2/browser/transfer" : "/api/config");
+      const result = await response.json();
+      const saved = (secure ? result.config : result) as Config;
+      const portable = { ...saved, access: saved.access.map(({ guid: _, ...rule }) => rule) };
+      const blob = new Blob([JSON.stringify({ format: "portkeeper-settings", version: 2, config: portable }, null, 2) + "\n"], { type: "application/json" });
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement("a");
       anchor.href = url; anchor.download = "portkeeper-settings.json";
@@ -145,16 +155,39 @@ export default function App() {
       const payload: unknown = JSON.parse(await file.text());
       if (!payload || typeof payload !== "object") throw new Error("Неверный формат JSON.");
       const envelope = payload as Record<string, unknown>;
-      if (envelope.format !== "portkeeper-settings" || envelope.version !== 1 || !envelope.config || typeof envelope.config !== "object")
+      if (envelope.format !== "portkeeper-settings" || (envelope.version !== 1 && envelope.version !== 2) || !envelope.config || typeof envelope.config !== "object")
         throw new Error("Неподдерживаемый формат или версия экспорта PortKeeper.");
       const imported = envelope.config as Config;
       if (!Array.isArray(imported.access) || !imported.admin || typeof imported.default_ttl !== "string" || typeof imported.public_base_url !== "string")
         throw new Error("Файл не содержит корректную конфигурацию.");
       if (!window.confirm("Импорт заменит текущие настройки и правила доступа. Конфигурация будет сразу сохранена и применена. Продолжить?")) return;
       setBusy(true);
-      const response = await api("/api/config", { method: "PUT", body: JSON.stringify({ ...imported, trusted_proxies: imported.trusted_proxies ?? config?.trusted_proxies ?? [] }) });
+      if (envelope.version === 2 && window.location.protocol === "https:") {
+        const saved = await (await api("/api/v2/browser/transfer")).json() as { revision: string };
+        await api("/api/v2/browser/transfer", { method: "PUT", body: JSON.stringify({
+          revision: saved.revision,
+          config: imported,
+        }) });
+        await loadConfig();
+        setExpandedRule(null); setExpandedPath(null);
+        setMessage("Настройки импортированы и применены.");
+        return;
+      }
+      const savedResponse = await api("/api/config");
+      const savedTag = savedResponse.headers.get("ETag");
+      const saved = await savedResponse.json() as Config;
+      if (envelope.version === 2) {
+        const aliases = new Map<number, Rule[]>();
+        for (const rule of saved.access) aliases.set(rule.port, [...(aliases.get(rule.port) ?? []), rule]);
+        imported.access = imported.access.map(rule => {
+          const old = aliases.get(rule.port)?.shift();
+          return { ...rule, guid: old?.guid || (rule.legacy_mode === "disabled" ? "" : newGuid()) };
+        });
+      }
+      const response = await api("/api/config", { method: "PUT", headers: savedTag ? { "If-Match": savedTag } : {}, body: JSON.stringify({ ...imported, trusted_proxies: imported.trusted_proxies ?? saved.trusted_proxies ?? [] }) });
       const result = await response.json();
       setConfig(result.config); setExpandedRule(null); setExpandedPath(null);
+      setConfigTag(response.headers.get("ETag") ?? "");
       setMessage("Настройки импортированы и применены." + (result.restart_required ? " Для применения TLS-настроек нужен перезапуск PortKeeper." : ""));
     } catch (e) { setError(String(e)); }
     finally { setBusy(false); if (importInput.current) importInput.current.value = ""; }
@@ -170,16 +203,20 @@ export default function App() {
     finally { setBusy(false); }
   }
 
-  async function copyGuidURL(guid: string) {
+  async function copyGuidURL(guid: string, requireID: boolean) {
     if (!config?.public_base_url) {
       setError("Сначала укажи публичный URL API в основных параметрах.");
       return;
     }
-    const url = `${config.public_base_url.replace(/\/+$/, "")}/${encodeURIComponent(guid)}`;
+    if (config.public_base_url.startsWith("http://") && !window.confirm("This Legacy URL uses HTTP. The GUID can be exposed in transit. Copy it?")) return;
+    const id = window.prompt("Legacy client ID" + (requireID ? " (required)" : " (optional)"), "");
+    if (id === null || (requireID && !id)) return;
+    if (id && !/^[A-Za-z0-9_-]{1,64}$/.test(id)) { setError("Invalid legacy client ID."); return; }
+    const url = `${config.public_base_url.replace(/\/+$/, "")}/${encodeURIComponent(guid)}${id ? "?client_id=" + encodeURIComponent(id) : ""}`;
     try {
       await navigator.clipboard.writeText(url);
       setError("");
-      setMessage(`URL для GUID скопирован: ${url}`);
+      setMessage("URL для GUID скопирован.");
     } catch {
       setError("Не удалось скопировать URL. Проверь, что админка открыта по HTTPS и браузеру разрешён доступ к буферу обмена.");
     }
@@ -238,13 +275,16 @@ export default function App() {
         <div className="top-actions"><span className="status"><i /> Local instance</span><button className="secondary compact" onClick={logout}>Выйти</button></div>
       </header>
       <main className="content">
-        <nav className="page-nav" aria-label="Разделы"><button className={page === "rules" ? "active" : "secondary"} onClick={() => setPage("rules")}>Access Rules</button><button className={page === "settings" ? "active" : "secondary"} onClick={() => setPage("settings")}>Настройки</button></nav>
-        <div className="page-heading"><div><p className="eyebrow">SERVER CONTROL</p><h1>{page === "rules" ? "Access Rules" : "Настройки"}</h1><p className="muted">{page === "rules" ? "Управление доступом к TCP-портам" : "Параметры PortKeeper и firewall"}</p></div></div>
+        <nav className="page-nav" aria-label="Разделы"><button className={page === "rules" ? "active" : "secondary"} onClick={() => setPage("rules")}>Access Rules</button><button className={page === "settings" ? "active" : "secondary"} onClick={() => setPage("settings")}>Настройки</button><button className={page === "automation" ? "active" : "secondary"} onClick={() => setPage("automation")}>Automation</button><button className={page === "audit" ? "active" : "secondary"} onClick={() => setPage("audit")}>Audit</button><button className={page === "server" ? "active" : "secondary"} onClick={() => setPage("server")}>Server</button></nav>
+        {(page === "rules" || page === "settings") && <div className="page-heading"><div><p className="eyebrow">SERVER CONTROL</p><h1>{page === "rules" ? "Access Rules" : "Настройки"}</h1><p className="muted">{page === "rules" ? "Управление доступом к TCP-портам" : "Параметры PortKeeper и firewall"}</p></div></div>}
         {error && <div className="notice error">{error}</div>}
         {message && <div className="notice success">{message}</div>}
+        {page === "automation" && <AutomationAdmin api={api} rules={config.access} origin={config.public_base_url} initialPort={automationPort} />}
+        {page === "audit" && <AuditAdmin api={api} />}
+        {page === "server" && <ServerAdmin api={api} />}
         {page === "settings" && <>
           <section className="panel settings-transfer">
-            <div><h2>Экспорт и импорт</h2><p className="muted">JSON включает настройки и Access Rules (в том числе GUID, CIDR и Path). Пароль администратора и сессии не экспортируются. Импорт сразу применяет правила.</p></div>
+            <div><h2>Экспорт и импорт</h2><p className="muted">JSON включает настройки, Access Rules, CIDR и Path. GUID и учётные данные исключены. Импорт сразу применяет правила.</p></div>
             <div className="transfer-actions">
               <button className="secondary compact" disabled={busy} onClick={exportSettings}>Экспорт JSON</button>
               <button className="secondary compact" disabled={busy} onClick={() => importInput.current?.click()}>Импорт JSON</button>
@@ -267,13 +307,23 @@ export default function App() {
           <div className="footer-actions"><button className="secondary" onClick={loadConfig} disabled={busy}>Отменить изменения</button><button onClick={saveConfig} disabled={busy}>Сохранить настройки</button></div>
         </>}
         {page === "rules" && <section className="panel">
-          <div className="section-title"><div><h2>Правила доступа</h2><p className="muted">Изменения применяются после сохранения конфигурации.</p></div><button className="secondary compact" onClick={() => { setConfig({ ...config, access: [...config.access, { service_name: "", guid: newGuid(), port: 8080, path: "/", allowed_networks: [] }] }); setExpandedRule(config.access.length); }}>＋ Добавить правило</button></div>
+          <div className="section-title"><div><h2>Правила доступа</h2><p className="muted">Изменения применяются после сохранения конфигурации.</p></div><button className="secondary compact" onClick={() => { if (window.location.protocol === "https:") { setCreatePort(true); return; } setConfig({ ...config, access: [...config.access, { service_name: "", guid: "", legacy_mode: "disabled", port: 8080, path: "/", allowed_networks: [] }] }); setExpandedRule(config.access.length); }}>＋ Добавить правило</button></div>
+          {createPort && <PortCreator api={api} onSave={() => { setCreatePort(false); void loadConfig(); }} onCancel={() => setCreatePort(false)} />}
           <div className="table-scroll"><table className="access-table"><thead><tr><th>Сервис</th><th>GUID</th><th>TCP-порт</th><th>CIDR</th><th>Действия</th></tr></thead><tbody>
             {config.access.map((rule, index) => <Fragment key={index}><tr><td className="service-cell"><input aria-label="Название сервиса" value={rule.service_name ?? ""} maxLength={120} placeholder="Название" onChange={e => updateRule(index, { service_name: e.target.value })}/>{(() => { const entry = accessStatus?.entries.find(item => item.port === rule.port && Date.parse(item.expires_at) > now); return entry ? <span className="access-remaining" title={`Текущий IP ${entry.ip}, доступ до ${new Date(entry.expires_at).toLocaleString()}`}>● Доступен для моего IP · {remainingTime(entry.expires_at, now)}</span> : <span className="access-unavailable" title="Для текущего IP нет активного временного разрешения">● Недоступен для моего IP</span>; })()}</td>
-              <td><input className="guid-input" aria-label="GUID" value={rule.guid} spellCheck={false} onChange={e => updateRule(index, { guid: e.target.value })}/></td>
+              <td><input className="guid-input" aria-label="GUID" value={rule.guid} spellCheck={false} readOnly />
+                <label>Legacy mode<select value={rule.legacy_mode ?? "optional"} onChange={e => {
+                  const legacy_mode = e.target.value as Rule["legacy_mode"];
+                  updateRule(index, { legacy_mode, guid: legacy_mode !== "disabled" && !rule.guid ? newGuid() : rule.guid });
+                }}><option value="disabled">Disabled</option><option value="optional">Optional client ID</option><option value="required">Require client ID</option></select></label>
+                {rule.legacy_mode !== "disabled" && <><small className="muted">Anyone holding this URL can grant access. Client IDs are self-asserted.</small>
+                <button className="secondary compact" onClick={() => { if (window.confirm("Rotate this GUID? The old link stops working after Save.")) updateRule(index, { guid: newGuid() }); }}>Rotate GUID</button></>}
+                {rule.legacy_mode === "required" && <label>Allowed client IDs<input value={(rule.legacy_clients ?? []).join(",")} onChange={e => updateRule(index, { legacy_clients: e.target.value.split(",") })} /></label>}
+              </td>
               <td><input className="port-input" aria-label="TCP-порт" type="number" min="1" max="65535" value={rule.port} onChange={e => updateRule(index, { port: Number(e.target.value) })}/></td>
               <td><button className="secondary compact cidr-toggle" aria-expanded={expandedRule === index} onClick={() => setExpandedRule(expandedRule === index ? null : index)}><span>{(rule.allowed_networks ?? []).length} сетей</span><span className="cidr-chevron" aria-hidden="true">{expandedRule === index ? "▴" : "▾"}</span></button></td>
-              <td><div className="table-actions"><button className="secondary compact" onClick={() => copyGuidURL(rule.guid)} disabled={busy || !config.public_base_url} title="Скопировать URL GUID">Копировать URL</button><button className="secondary compact" onClick={() => grantCurrentIP(rule.port)} disabled={busy} title="Открыть для моего IP">Открыть IP</button><button className="secondary compact" onClick={() => openService(rule.port, rule.path)} title="Открыть HTTPS-страницу сервиса в новой вкладке">Открыть в браузере</button><button className="secondary compact path-toggle" aria-label="Редактировать Path" title="Редактировать путь URL" aria-expanded={expandedPath === index} onClick={() => { setExpandedPath(expandedPath === index ? null : index); setExpandedRule(null); }}>▾</button><button className="icon-button danger-text delete-rule" title="Удалить правило" aria-label="Удалить правило" onClick={() => { setConfig({ ...config, access: config.access.filter((_, i) => i !== index) }); setExpandedRule(null); }}>×</button></div></td></tr>
+              <td><div className="table-actions"><button className="secondary compact" onClick={() => copyGuidURL(rule.guid, rule.legacy_mode === "required")} disabled={busy || !config.public_base_url || rule.legacy_mode === "disabled"} title="Скопировать URL GUID">Копировать URL</button><button className="secondary compact" onClick={() => grantCurrentIP(rule.port)} disabled={busy} title="Открыть для моего IP">Открыть IP</button><button className="secondary compact" aria-expanded={grantRow === index} onClick={() => setGrantRow(grantRow === index ? null : index)} disabled={!rule.port_id}>Open for another IP</button><button className="secondary compact" disabled={!rule.port_id} onClick={() => { setAutomationPort(rule.port_id ?? ""); setPage("automation"); }}>Automation permissions</button><button className="secondary compact" onClick={() => openService(rule.port, rule.path)} title="Открыть HTTPS-страницу сервиса в новой вкладке">Открыть в браузере</button><button className="secondary compact path-toggle" aria-label="Редактировать Path" title="Редактировать путь URL" aria-expanded={expandedPath === index} onClick={() => { setExpandedPath(expandedPath === index ? null : index); setExpandedRule(null); }}>▾</button><button className="icon-button danger-text delete-rule" title="Удалить правило" aria-label="Удалить правило" onClick={() => { setConfig({ ...config, access: config.access.filter((_, i) => i !== index) }); setExpandedRule(null); }}>×</button></div></td></tr>
+              {grantRow === index && <tr><td colSpan={5}><ManualGrants api={api} port={rule.port} onChange={() => void loadAccessStatus()} /></td></tr>}
               {expandedPath === index && <tr className="cidr-detail-row"><td colSpan={5}><div className="cidr-editor path-editor"><div className="section-title"><div><h3>Path — {rule.service_name || `порт ${rule.port}`}</h3><p className="muted">Путь после порта. Начинается с /; по умолчанию /.</p></div><button className="secondary compact" onClick={() => setExpandedPath(null)}>Свернуть</button></div><input aria-label="Path сервиса" value={rule.path ?? "/"} placeholder="/" onChange={e => updateRule(index, { path: e.target.value })} /></div></td></tr>}
               {expandedRule === index && <tr className="cidr-detail-row"><td colSpan={5}><div className="cidr-editor"><div className="section-title"><div><h3>CIDR — {rule.service_name || `порт ${rule.port}`}</h3><p className="muted">Постоянно разрешённые сети, по одной на строку. Временный доступ по GUID работает отдельно.</p></div><button className="secondary compact" onClick={() => setExpandedRule(null)}>Свернуть</button></div><textarea rows={5} spellCheck={false} placeholder={"160.79.104.0/21\n153.61.208.0/20"} value={(rule.allowed_networks ?? []).join("\n")} onChange={e => updateRule(index, { allowed_networks: e.target.value.split(/\r?\n/).map(x => x.trim()).filter(Boolean) })}/></div></td></tr>}
             </Fragment>)}

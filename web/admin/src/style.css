@@ -137,3 +137,9 @@ textarea::placeholder,input::placeholder{color:#657c9c}
 .access-unavailable{color:#fca5a5;font-weight:650}
 .access-table .guid-input{min-width:155px}
 @media(max-width:700px){.access-table tbody>tr:not(.cidr-detail-row)>td.service-cell{align-items:start}.access-table .service-cell{min-width:0;width:100%}.access-table .service-cell .access-remaining,.access-table .service-cell .access-unavailable{grid-column:2;margin-top:-5px}}
+
+fieldset { margin: 1rem 0; padding: 1rem; border: 1px solid currentColor; border-radius: .5rem }
+fieldset label { display: flex; flex-direction: row; align-items: center; gap: .5rem }
+fieldset input[type="checkbox"] { width: auto }
+select { font: inherit; padding: .5rem; max-width: 100% }
+.page-nav, .table-actions { flex-wrap: wrap }
