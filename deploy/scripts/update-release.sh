@@ -127,7 +127,6 @@ if [[ ! -e "$incoming" && ! -L "$incoming" ]]; then
   fi
   # Five-minute discovery shares the worker lock and never installs automatically.
   if [[ -z "$installed" ]]; then
-    updater_status failed 'Cannot read the running version from the local health socket.'
     echo 'PortKeeper updater: local health socket unavailable; release check skipped.' >&2
     exit 1
   fi
