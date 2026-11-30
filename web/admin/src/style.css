@@ -302,3 +302,7 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
 .access-table .access-status-cell { vertical-align:middle; }
 .access-status-cell .access-remaining, .access-status-cell .access-unavailable { display:block; margin:0; }
 .access-table th:nth-child(2), .access-table td.access-status-cell { width:23%; }
+
+.legacy-guid-field { display:flex; align-items:center; gap:6px; position:static; }
+.legacy-guid-field .guid-input { flex:1; min-width:120px; padding-right:8px; }
+.legacy-guid-field .guid-refresh { position:static; transform:none; }
