@@ -2244,7 +2244,7 @@ class _LegacyLinksPageState extends State<LegacyLinksPage> {
                 }, icon: const Icon(Icons.copy), iconSize: 20),
               ]),
               Wrap(spacing: 8, children: [
-                OutlinedButton.icon(onPressed: busy || !enabled ? null : () => copy(guid), icon: const Icon(Icons.copy), label: const Text('Copy URL')),
+                OutlinedButton.icon(onPressed: busy || guid.isEmpty ? null : () => copy(guid), icon: const Icon(Icons.copy), label: const Text('Copy URL')),
                 OutlinedButton.icon(onPressed: busy || guid.isEmpty ? null : () => change(i, rotate: true), icon: const Icon(Icons.refresh), label: const Text('Rotate GUID')),
               ]),
             ])));
