@@ -296,3 +296,9 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
 .restart-command { display:flex; align-items:center; gap:12px; padding:8px 12px; border:1px solid #334155; border-radius:8px; background:#0b1220; margin:10px 0; }
 .restart-command code { flex:1; min-width:0; overflow-wrap:anywhere; user-select:all; }
 .restart-command button { display:grid; place-items:center; flex-shrink:0; padding:7px; }
+
+.sub-nav { display:flex; flex-wrap:wrap; gap:8px; margin:0 0 18px; padding-bottom:10px; border-bottom:1px solid #334155; }
+.sub-nav button { padding:8px 14px; }
+.access-table .access-status-cell { vertical-align:middle; }
+.access-status-cell .access-remaining, .access-status-cell .access-unavailable { display:block; margin:0; }
+.access-table th:nth-child(2), .access-table td.access-status-cell { width:23%; }
