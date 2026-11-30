@@ -1,0 +1,14 @@
+import { useSyncExternalStore } from "react";
+import en from "./locales/en";
+import ru from "./locales/ru";
+const languages: Record<string, {name: string; messages: Record<string,string>}> = { en: {name:"English",messages:en}, ru:{name:"Русский",messages:ru} };
+let language = localStorage.getItem("portkeeper.language") || navigator.language.split("-")[0];
+if (!languages[language]) language = "en";
+document.documentElement.lang = language;
+const listeners = new Set<() => void>();
+export function t(key: string) { return languages[language].messages[key] ?? (en as Record<string,string>)[key] ?? key; }
+export function useLanguage() { return useSyncExternalStore(fn => { listeners.add(fn); return () => {listeners.delete(fn);}; }, () => language); }
+export function LanguageSelector() {
+ const value = useLanguage();
+ return <select className="language-selector" aria-label="Language / Язык" value={value} onChange={e => {language=e.target.value; localStorage.setItem("portkeeper.language",language); document.documentElement.lang=language; listeners.forEach(fn=>fn());}}>{Object.entries(languages).map(([id, item])=><option key={id} value={id}>{item.name}</option>)}</select>;
+}
