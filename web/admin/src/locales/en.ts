@@ -233,4 +233,5 @@ export default {
   "legacy_enabled": "Enabled",
   "show_guid": "Show GUID",
   "hide_guid": "Hide GUID",
+  "last_checked": "Last checked"
 };
