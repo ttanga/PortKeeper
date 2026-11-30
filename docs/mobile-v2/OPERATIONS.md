@@ -1,6 +1,6 @@
 # Mobile v2 operations and acceptance
 
-The mobile candidate depends on operator-provisioned release trust, verified administrator HTTPS and a supported systemd Linux install. The app supports parallel profiles with different device keys and server identities. Publications and production deployments are outside this change.
+The mobile client runs the signed installer through SSH after confirming the server host-key fingerprint. The installer installs or updates the signed release, provisions HTTPS when it is not already enabled, starts and health-checks the service, and returns only public TLS certificate metadata. The app verifies that certificate against the HTTPS endpoint and pins it in the local profile. The TLS private key never leaves the server. The app supports parallel profiles with different device keys and server identities. Publications and production deployments are outside this change.
 
 ## Release signing and installation
 
@@ -10,7 +10,7 @@ For any installer obtained outside a previously verified trust chain, verify its
 
 For an existing installation, copy its config, state and local administrator credentials securely before migration. The installer writes the validated settings as schema v2 in the managed config location and preserves the existing state directory. Old aliases for the same TCP port get the same stable ID and independent Legacy modes. Protected port, IP and expiration data remain in the existing state schema. New data is stored in separate owner-only registries in the state directory. Config backups also contain Legacy GUIDs and need the same protection as the active config.
 
-A newly installed server is configured for loopback listeners until HTTPS is provisioned. The mobile SSH flow can provision a self-signed certificate and start the fresh admin HTTPS listener when expressly selected. Verify the port is reachable under your existing network policy. The flow leaves public automation bound to localhost until separately configured. For a public CA reverse proxy, have the proxy preserve the public `Host` and overwrite `X-Real-IP` and `X-Forwarded-Proto` on every request. Browser password provisioning still uses `-admin-create -admin-user admin`. Restart the managed service after creating the account to enable browser sessions.
+A newly installed server is configured for loopback listeners until the signed installer provisions a self-signed certificate for the HTTPS hostname and starts the admin HTTPS listener. Existing HTTPS certificates are preserved. The mobile SSH flow streams installer progress, receives the public certificate over the host-key-verified SSH channel, verifies it against the HTTPS endpoint and pins it in the app profile. Verify the port is reachable under your existing network policy. The flow leaves public automation bound to localhost until separately configured. For a public CA reverse proxy, have the proxy preserve the public `Host` and overwrite `X-Real-IP` and `X-Forwarded-Proto` on every request. Browser password provisioning still uses `-admin-create -admin-user admin`. Restart the managed service after creating the account to enable browser sessions.
 
 ## Verified SSH enrollment and recovery
 

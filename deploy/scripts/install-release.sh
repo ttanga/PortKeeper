@@ -3,6 +3,19 @@ set -euo pipefail
 umask 077
 [[ $EUID == 0 ]] || { echo "Run as root." >&2; exit 1; }
 release_tag='@RELEASE_TAG@'
+admin_host=''
+admin_port='8083'
+while (($#)); do
+  case "$1" in
+    --admin-host) (($# >= 2)) || { echo "Missing value for --admin-host." >&2; exit 2; }; admin_host=$2; shift 2 ;;
+    --admin-port) (($# >= 2)) || { echo "Missing value for --admin-port." >&2; exit 2; }; admin_port=$2; shift 2 ;;
+    *) echo "Unknown installer argument: $1" >&2; exit 2 ;;
+  esac
+done
+[[ -n "$admin_host" && "$admin_host" != *[$'\r\n']* ]] || { echo "A valid --admin-host is required." >&2; exit 2; }
+[[ "$admin_port" =~ ^[0-9]{1,5}$ ]] && ((10#$admin_port >= 1 && 10#$admin_port <= 65535)) || { echo "Invalid --admin-port." >&2; exit 2; }
+progress() { printf 'PK_PROGRESS:%s\n' "$1"; }
+progress "Checking server prerequisites"
 [[ "$release_tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Use install.sh from a pinned release." >&2; exit 1; }
 case "$(uname -m)" in
   x86_64) arch=amd64 ;;
@@ -81,6 +94,7 @@ download() {
   curl -q --proto '=https' --proto-redir '=https' --fail --silent --show-error --location \
     --max-redirs 5 --connect-timeout 8 --max-time 90 "$@"
 }
+progress "Verifying signed release $release_tag"
 download "$base/checksums.txt" --max-filesize 32768 -o checksums.txt
 download "$base/checksums.txt.sig" --max-filesize 8192 -o checksums.txt.sig
 openssl dgst -sha256 -verify "$trust" -signature checksums.txt.sig checksums.txt
@@ -89,7 +103,8 @@ hash=$(awk -v asset="$asset" '$2 == asset {print $1}' checksums.txt)
 [[ "$hash" =~ ^[0-9a-f]{64}$ ]]
 download "$base/$asset" --max-filesize 67108864 -o "$asset"
 printf '%s  %s\n' "$hash" "$asset" | sha256sum -c --strict -
-for file in portkeeper config.example.yaml portkeeper.service portkeeper-update portkeeper-update.service portkeeper-update.path portkeeper-update.timer; do
+for file in portkeeper config.example.yaml portkeeper.service portkeeper-update portkeeper-update.service portkeeper-update.path portkeeper-update.timer; doprogress "Downloading and verifying the signed release"
+
   tar -xOzf "$asset" "$file" > "$file"
   test -s "$file"
 done
@@ -106,7 +121,9 @@ install -d -o root -g root -m 0755 /etc/portkeeper /usr/local/libexec "$updater"
 install -d -o root -g root -m 0700 "$updater/work"
 install -d -o root -g portkeeper -m 0770 "$updater/requests"
 if [[ "$mode" == migrate ]]; then
-  target="$app/portkeeper"
+  target="$app/portkeeper"if [[ "$mode" == migrate ]]; then
+  progress "Preparing existing installation and preserving persistent data"
+  
   was_running=0
   if systemctl is-active --quiet portkeeper; then was_running=1; fi
   source_config=$config
@@ -145,7 +162,9 @@ if [[ "$mode" == migrate ]]; then
     runuser -u portkeeper -- sh -c 'set -C; umask 027; cat > "$1"' portkeeper-config "$config" < migrated.yaml
   fi
 else
-  cat > initial.yaml <<'YAML'
+  cat > initial.yaml <<'YAML'else
+  progress "Preparing a fresh PortKeeper installation"
+  
 version: 2
 listen_addr: "127.0.0.1:8082"
 default_ttl: "24h"
@@ -202,9 +221,38 @@ if [[ ! -e "$updater/status/current.json" ]]; then
   install -m 0644 initial-status.json "$updater/status/current.json"
 fi
 systemctl daemon-reload
+progress "Checking the administration HTTPS configuration"
+bootstrap_info=$("$app/portkeeper" -config "$config" -bootstrap-info)
+if ! grep -Eq '"admin_enabled"[[:space:]]*:[[:space:]]*true' <<<"$bootstrap_info"; then
+  echo "The PortKeeper administration listener is disabled; enable it before mobile enrollment." >&2
+  exit 1
+fi
+if ! grep -Eq '"direct_https"[[:space:]]*:[[:space:]]*true' <<<"$bootstrap_info"; then
+  progress "Generating the self-signed TLS certificate for $admin_host"
+  "$app/portkeeper" -config "$config" -bootstrap-tls-host "$admin_host" -bootstrap-admin-port "$admin_port"
+  progress "Enabling the HTTPS administration listener"
+  systemctl enable --now portkeeper.service
+  systemctl restart portkeeper.service
+else
+  progress "Keeping the existing HTTPS certificate"
+  systemctl enable --now portkeeper.service
+fi
+healthy=0
+for _ in {1..20}; do
+  if systemctl is-active --quiet portkeeper && [[ "$(curl -q --unix-socket /run/portkeeper/health.sock --max-time 3 --noproxy '*' -fsS http://localhost/health || true)" == "$release_tag" ]]; then
+    healthy=1
+    break
+  fi
+  sleep 1
+done
+(( healthy )) || { echo "PortKeeper failed its local health check after HTTPS setup." >&2; exit 1; }
+bootstrap_info=$("$app/portkeeper" -config "$config" -bootstrap-info)
+printf 'PK_CLI:%s -config %s\n' "$app/portkeeper" "$config"
+printf 'PK_RESULT:%s\n' "$bootstrap_info"
+progress "HTTPS is ready; returning the public certificate"
 systemctl enable --now portkeeper-update.path portkeeper-update.timer
-echo "Installed PortKeeper $release_tag. Review config with vi $config."
+progress "Server installation and HTTPS bootstrap completed"
+echo "Installed PortKeeper $release_tag. Configuration: $config"
 if [[ "$mode" == install ]]; then
-  echo "Create browser administrator: $app/portkeeper -config $config -admin-create -admin-user admin"
-  echo "Configure trusted HTTPS, then start PortKeeper: systemctl enable --now portkeeper"
+  echo "Create browser administrator if needed: $app/portkeeper -config $config -admin-create -admin-user admin"
 fi

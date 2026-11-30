@@ -28,8 +28,8 @@ const bootstrapTLS = "/etc/portkeeper/bootstrap-tls"
 
 func configureBootstrap(configPath string, cfg portkeeper.Config, host, listenPort string) error {
 	if os.Geteuid() != 0 || configPath != bootstrapConfig || cfg.Version != 2 || cfg.Admin.HTTPS ||
-		!cfg.Admin.Enabled || cfg.Admin.ListenAddr != "127.0.0.1:8083" || len(cfg.Access) != 0 {
-		return errors.New("bootstrap TLS requires a fresh managed installation")
+		!cfg.Admin.Enabled ||  {
+		return errors.New("bootstrap TLS requires a managed installation with HTTPS not yet configured")
 	}
 	ip := net.ParseIP(host)
 	if ip == nil && !validDNSHost(host) {
@@ -47,8 +47,16 @@ func configureBootstrap(configPath string, cfg portkeeper.Config, host, listenPo
 	if err != nil {
 		return err
 	}
+	if err := os.MkdirAll(filepath.Dir(bootstrapTLS), 0755); err != nil {
+		return err
+	}
+	if _, err := os.Lstat(bootstrapTLS); err == nil {
+		return errors.New("bootstrap TLS directory already exists; refusing to replace certificate material")
+	} else if !os.IsNotExist(err) {
+		return err
+	}
 	if err := os.Mkdir(bootstrapTLS, 0750); err != nil {
-		return errors.New("bootstrap TLS directory already exists or could not be created")
+		return errors.New("could not create bootstrap TLS directory")
 	}
 	success := false
 	defer func() {

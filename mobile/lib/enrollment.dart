@@ -71,8 +71,9 @@ state=$(systemctl show portkeeper.service -p LoadState --value)
 if test "$state" = loaded; then
   installed=$(curl -q --unix-socket /run/portkeeper/health.sock --max-time 5 --noproxy '*' -fsS http://localhost/health)
   printf '%s\n' "$installed" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'
-  if test "$(printf '%s\n' "$installed" "$tag" | sort -V | tail -1)" = "$installed"; then
-    exit 0
+  if test "$(printf '%s\n' "$installed" "$tag" | sort -V | tail -1)" = "$installed" && test "$installed" != "$tag"; then
+    echo "Installed PortKeeper $installed is newer than the latest published release $tag; refusing to downgrade." >&2
+    exit 1
   fi
 elif test "$state" != not-found; then
   exit 1
@@ -88,10 +89,17 @@ if test -e "$trust" || test -L "$trust"; then
 else
   install -o root -g root -m 0644 trusted.pem "$trust"
 fi
-bash install.sh
+bash install.sh --admin-host __ADMIN_HOST__ --admin-port __ADMIN_PORT__
+app=$(cat /etc/portkeeper/install-root)
+test -x "$app/portkeeper"
+test -r /var/lib/portkeeper/config/config.yaml
+progress "PortKeeper binary and configuration are ready"
 ''';
 
 String shellWord(String value) => "'${value.replaceAll("'", "'\"'\"'")}'";
+String verifiedInstallCommandFor(Uri origin) => verifiedInstallCommand
+    .replaceAll('__ADMIN_HOST__', shellWord(origin.host))
+    .replaceAll('__ADMIN_PORT__', shellWord(origin.port.toString()));
 
 Future<String> discoverSSHHostKey(String host, int port, String user) async {
   if (host.isEmpty || port < 1 || port > 65535 ||
@@ -217,18 +225,33 @@ Future<ServerProfile> enroll({
     String text,
     String error, {
     Duration timeout = requestTimeout,
+    void Function(String)? onProgress,
   }) async {
     final session = await ssh.execute(text).timeout(requestTimeout);
     final output = BytesBuilder(copy: false);
     final errors = BytesBuilder(copy: false);
+    final pendingStdout = StringBuffer();
+    void consumeStdout(List<int> chunk) {
+      pendingStdout.write(utf8.decode(chunk, allowMalformed: true));
+      final lines = pendingStdout.toString().split('\n');
+      final pending = lines.removeLast();
+      pendingStdout..clear()..write(pending);
+      for (final rawLine in lines) {
+        final line = rawLine.endsWith('\r') ? rawLine.substring(0, rawLine.length - 1) : rawLine;
+        if (line.startsWith('PK_PROGRESS:')) {
+          onProgress?.call(line.substring('PK_PROGRESS:'.length));
+        } else {
+          final bytes = utf8.encode('$line\n');
+          if (output.length + bytes.length > 256 << 10) {
+            throw const FormatException('SSH command stdout exceeded 256 KiB.');
+          }
+          output.add(bytes);
+        }
+      }
+    }
     try {
       await Future.wait<void>([
-        session.stdout.forEach((chunk) {
-          if (output.length + chunk.length > 128 << 10) {
-            throw const FormatException('SSH command stdout exceeded 128 KiB.');
-          }
-          output.add(chunk);
-        }),
+        session.stdout.forEach(consumeStdout),
         session.stderr.forEach((chunk) {
           if (errors.length + chunk.length > 128 << 10) {
             throw const FormatException('SSH command stderr exceeded 128 KiB.');
@@ -237,6 +260,7 @@ Future<ServerProfile> enroll({
         }),
         session.done,
       ], eagerError: true).timeout(timeout);
+      if (pendingStdout.isNotEmpty) consumeStdout(const [10]);
       final stdoutText = utf8.decode(output.takeBytes(), allowMalformed: true).trim();
       final stderrText = utf8.decode(errors.takeBytes(), allowMalformed: true).trim();
       if (session.exitCode != 0) {
@@ -264,7 +288,7 @@ Future<ServerProfile> enroll({
       throw const FormatException('SSH host identity could not be verified.');
     }
 
-    progress('Checking the operating system and PortKeeper installation');
+    progress('Verifying the SSH identity and server prerequisites');
     final uid = await command('id -u', 'Could not determine SSH account UID.');
     if (uid != '0') {
       throw const FormatException('SSH login must use root or an account with UID 0.');
@@ -284,59 +308,27 @@ Future<ServerProfile> enroll({
       'Could not determine PortKeeper service state.',
     );
     final fresh = installationState == 'not-found';
-    if (release.isNotEmpty) {
-      progress('Checking the signed release and installing or updating if needed');
-      await command(
-        verifiedInstallCommand,
-        'Signed release verification or installation failed.',
-        timeout: const Duration(minutes: 5),
-      );
+    progress('Installing or updating PortKeeper and configuring HTTPS');
+    final installOutput = await command(
+      verifiedInstallCommandFor(origin),
+      'Signed installation or HTTPS setup failed.',
+      timeout: const Duration(minutes: 15),
+      onProgress: progress,
+    );
+    final outputLines = installOutput.split('\n');
+    final metadataLine = outputLines.where((line) => line.startsWith('PK_RESULT:')).lastOrNull;
+    final cliLine = outputLines.where((line) => line.startsWith('PK_CLI:')).lastOrNull;
+    if (metadataLine == null || cliLine == null) {
+      throw const FormatException('Installer did not return the server HTTPS certificate metadata.');
+    }
+    cli = cliLine.substring('PK_CLI:'.length);
+    final diagnostics = jsonDecode(metadataLine.substring('PK_RESULT:'.length)) as Json;
+    if (diagnostics['admin_enabled'] != true || diagnostics['direct_https'] != true) {
+      throw const FormatException('The installer did not enable the HTTPS administration listener.');
     }
 
-    final installation = await command(r'''
-if test -x /apps/golang/PortKeeper/portkeeper; then
-  printf apps
-elif test -x /app/golang/PortKeeper/portkeeper; then
-  printf app
-else
-  exit 1
-fi
-''', 'PortKeeper was not found in a supported installation path.');
-    if (installation != 'app' && installation != 'apps') {
-      throw const FormatException('Unexpected PortKeeper installation path.');
-    }
-    final base = '/$installation/golang/PortKeeper';
-    final config = await command(
-      'if test -r /var/lib/portkeeper/config/config.yaml; then '
-          'printf state; elif test -r $base/config.yaml; then printf app; else exit 1; fi',
-      'PortKeeper configuration was not found.',
-    );
-    cli =
-        '$base/portkeeper -config ${config == 'state' ? '/var/lib/portkeeper/config/config.yaml' : '$base/config.yaml'}';
-    if (fresh && release.isNotEmpty) {
-      progress('Configuring the confirmed admin HTTPS listener');
-      await command(
-        '$cli -bootstrap-tls-host ${shellWord(origin.host)} -bootstrap-admin-port ${shellWord(origin.port.toString())} && '
-            'systemctl enable --now portkeeper.service',
-        'The installation needs operator review before its HTTPS listener can start.',
-      );
-    }
-    final diagnostics = jsonDecode(
-      await command(
-        '$cli -bootstrap-info',
-        'This PortKeeper version does not support secure device enrollment.',
-      ),
-    ) as Json;
-    if (diagnostics['admin_enabled'] != true) {
-      throw const FormatException(
-        'Enable the admin listener and provision HTTPS before enrollment.',
-      );
-    }
-    final effectiveOrigin = resolveConfiguredAdminOrigin(
-      origin,
-      host,
-      diagnostics,
-    );
+
+    final effectiveOrigin = origin;
     progress('Verifying HTTPS server identity');
     final certificate = await selectEnrollmentCertificate(
       effectiveOrigin, diagnostics['certificate_pem'] as String?,
