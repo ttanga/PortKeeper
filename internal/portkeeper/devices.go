@@ -144,3 +144,17 @@ func RevokeAdminDevice(state, id string) error {
 		return nil
 	})
 }
+
+var errInvalidDeviceName = errors.New("invalid device name")
+
+func RenameAdminDevice(state, id, name string) error {
+	name, valid := clientName(name)
+	if !valid { return errInvalidDeviceName }
+	return mutateDevices(state, func(registry *deviceRegistry) error {
+		device, exists := registry.Devices[id]
+		if !exists || device.Revoked { return errDeviceMissing }
+		device.Name = name
+		registry.Devices[id] = device
+		return nil
+	})
+}
