@@ -746,17 +746,19 @@ class _ServerViewState extends State<ServerView> {
     try {
       final result = await Future.wait([
         api.call('GET', 'ports'),
-        api.call('GET', 'access'),
+        if (!widget.advanced) api.call('GET', 'access'),
         api.call('GET', 'info'),
       ]);
       if (!mounted) return;
       setState(() {
         portData = result[0];
-        access = result[1];
-        info = result[2];
+        info = result.last;
         error = null;
-        serverClock = DateTime.parse(access['server_time'] as String);
-        clockSync = DateTime.now();
+        if (!widget.advanced) {
+          access = result[1];
+          serverClock = DateTime.parse(access['server_time'] as String);
+          clockSync = DateTime.now();
+        }
       });
     } catch (e) {
       if (mounted) setState(() => error = displayError(e));
@@ -1037,24 +1039,7 @@ class _ServerViewState extends State<ServerView> {
     }
   }
 
-  Future<void> transfer() async {
-    final action = await showDialog<String>(
-      context: context,
-      builder: (context) => SimpleDialog(
-        title: const Text('Configuration transfer'),
-        children: [
-          SimpleDialogOption(
-            onPressed: () => Navigator.pop(context, 'export'),
-            child: const Text('Export configuration to JSON'),
-          ),
-          SimpleDialogOption(
-            onPressed: () => Navigator.pop(context, 'import'),
-            child: const Text('Import configuration from JSON'),
-          ),
-        ],
-      ),
-    );
-    if (action == null || !mounted) return;
+  Future<void> transfer(String action) async {
     await operation(() async {
       final current = await api.call('GET', 'transfer');
       if (!mounted) return;
@@ -1169,6 +1154,42 @@ class _ServerViewState extends State<ServerView> {
     });
   }
 
+  Future<void> openManagement(String section) async {
+    await Navigator.push(context, MaterialPageRoute<void>(
+      builder: (_) => ManagementPage(api, section),
+    ));
+    if (mounted && section == 'update') await refresh();
+  }
+
+  Widget adminItem(IconData icon, String title, String subtitle, Future<void> Function() action) => ListTile(
+    leading: Icon(icon, color: Theme.of(context).colorScheme.primary),
+    title: Text(title),
+    subtitle: Text(subtitle),
+    trailing: const Icon(Icons.chevron_right),
+    enabled: !busy,
+    onTap: busy ? null : action,
+  );
+
+  Widget adminGroup(String title, List<Widget> items) => Padding(
+    padding: const EdgeInsets.only(top: 20),
+    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Padding(
+        padding: const EdgeInsets.only(left: 8, bottom: 8),
+        child: Text(title, style: Theme.of(context).textTheme.labelMedium),
+      ),
+      Card(
+        margin: EdgeInsets.zero,
+        clipBehavior: Clip.antiAlias,
+        child: Column(children: [
+          for (var i = 0; i < items.length; i++) ...[
+            if (i > 0) const Divider(height: 1, indent: 56),
+            items[i],
+          ],
+        ]),
+      ),
+    ]),
+  );
+
   @override
   Widget build(BuildContext context) {
     if (loading) return const Center(child: CircularProgressIndicator());
@@ -1190,62 +1211,36 @@ class _ServerViewState extends State<ServerView> {
               Expanded(child: Text('My IP: ${access['ip'] ?? 'unavailable'}', style: Theme.of(context).textTheme.bodySmall)),
               IconButton(tooltip: 'Add protected port', onPressed: busy ? null : () => editPort(), icon: const Icon(Icons.add)),
             ]),
-          if (widget.advanced)
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                OutlinedButton(
-                  onPressed: busy ? null : settings,
-                  child: const Text('Settings'),
-                ),
-                OutlinedButton(
-                  onPressed: busy ? null : transfer,
-                  child: const Text('Configuration transfer'),
-                ),
-                OutlinedButton(
-                  onPressed: () => Navigator.push(
-                    context,
-                    MaterialPageRoute<void>(
-                      builder: (_) => RegistryPage(
-                        api,
-                        ports,
-                        portData['public_base_url'] as String? ?? '',
-                      ),
-                    ),
-                  ),
-                  child: const Text('Automation clients'),
-                ),
-                OutlinedButton(
-                  onPressed: () => Navigator.push(
-                    context,
-                    MaterialPageRoute<void>(
-                      builder: (_) => ManagementPage(api, 'devices'),
-                    ),
-                  ),
-                  child: const Text('Devices'),
-                ),
-                OutlinedButton(
-                  onPressed: () => Navigator.push(
-                    context,
-                    MaterialPageRoute<void>(
-                      builder: (_) => ManagementPage(api, 'audit'),
-                    ),
-                  ),
-                  child: const Text('Audit'),
-                ),
-                if ((info['capabilities'] as List? ?? []).contains('updater'))
-                  OutlinedButton(
-                    onPressed: () => Navigator.push(
-                      context,
-                      MaterialPageRoute<void>(
-                        builder: (_) => ManagementPage(api, 'update'),
-                      ),
-                    ),
-                    child: const Text('Server update'),
-                  ),
-              ],
-            ),
+          if (widget.advanced) ...[
+            Text('Administration', style: Theme.of(context).textTheme.headlineSmall),
+            const SizedBox(height: 4),
+            Row(children: [
+              Icon(Icons.circle, size: 9, color: error == null && info.isNotEmpty ? Colors.green : Colors.grey),
+              const SizedBox(width: 8),
+              Text(error == null && info.isNotEmpty ? 'Online · ${info['version'] ?? '—'}' : 'Server unavailable'),
+            ]),
+            adminGroup('SERVER', [
+              adminItem(Icons.settings_outlined, 'Settings', 'Network, security and access defaults', settings),
+              if ((info['capabilities'] as List? ?? []).contains('updater'))
+                adminItem(Icons.system_update_alt, 'Server update',
+                  (info['update'] is Map && info['update']['phase'] == 'available')
+                    ? 'Update ${info['update']['available']} available' : 'Version and software updates',
+                  () => openManagement('update')),
+            ]),
+            adminGroup('SECURITY & ACCESS', [
+              adminItem(Icons.people_outline, 'Automation clients', 'Clients and port permissions', () async {
+                await Navigator.push(context, MaterialPageRoute<void>(
+                  builder: (_) => RegistryPage(api, ports, portData['public_base_url'] as String? ?? ''),
+                ));
+              }),
+              adminItem(Icons.smartphone, 'Devices', 'Authorized administrator devices', () => openManagement('devices')),
+              adminItem(Icons.assignment_outlined, 'Audit', 'Access and activity history', () => openManagement('audit')),
+            ]),
+            adminGroup('CONFIGURATION', [
+              adminItem(Icons.upload_file, 'Export configuration', 'Export to JSON', () => transfer('export')),
+              adminItem(Icons.download, 'Import configuration', 'Import from JSON', () => transfer('import')),
+            ]),
+          ],
           if (!widget.advanced && sorted.isEmpty && error == null)
             const Padding(
               padding: EdgeInsets.all(16),
