@@ -50,7 +50,7 @@ func (s *Server) manualGrantHTTP(w http.ResponseWriter, r *http.Request, actor s
 	var entry AccessState
 	switch {
 	case r.Method == http.MethodGet && action == "":
-		writeAdminJSON(w, http.StatusOK, map[string]any{"entries": s.listGrantsLocked(port), "max_ttl_seconds": int64(s.ttl.Seconds())})
+		writeAdminJSON(w, http.StatusOK, map[string]any{"entries": s.listGrantsLocked(port), "max_ttl_seconds": int64(maxManualTTL.Seconds())})
 		return
 	case r.Method == http.MethodPost && (action == "" || action == "renew"):
 		entry, err = s.manualGrantLocked(port, input, action == "renew")
