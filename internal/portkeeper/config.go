@@ -38,6 +38,7 @@ type AdminConfig struct {
 }
 
 type AccessRule struct {
+	LegacyEnabled *bool `yaml:"legacy_enabled,omitempty" json:"legacy_enabled,omitempty"`
 	PortID          string   `yaml:"port_id,omitempty" json:"port_id,omitempty"`
 	LegacyMode      string   `yaml:"legacy_mode,omitempty" json:"legacy_mode,omitempty"`
 	LegacyClients   []string `yaml:"legacy_clients,omitempty" json:"legacy_clients,omitempty"`
@@ -180,4 +181,9 @@ func ValidateConfig(cfg Config) (Config, time.Duration, error) {
 		return Config{}, 0, fmt.Errorf("PortKeeper HTTPS requires tls_cert_file and tls_key_file")
 	}
 	return cfg, ttl, nil
+}
+
+// LegacyGUIDEnabled preserves existing GUID links unless explicitly disabled.
+func (r AccessRule) LegacyGUIDEnabled() bool {
+	return r.GUID != "" && (r.LegacyEnabled == nil || *r.LegacyEnabled)
 }
