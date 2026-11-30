@@ -200,6 +200,7 @@ export default {
   "download_full_config": "Download full config",
   "server_up_to_date": "Server is up to date",
   "update_available_banner": "PortKeeper {version} is available",
+  "legacy_reload_required": "Reload the configuration before changing Legacy access.",
   "new_update_available": "New update available",
   "tls_certificates": "TLS certificates",
   "tls_cert_path": "Certificate path (fullchain.pem)",
