@@ -274,13 +274,12 @@ func (c *adminController) portsHTTP(w http.ResponseWriter, r *http.Request, path
 	case len(path) == 1 && r.Method == http.MethodPost && len(change.Rules) == 1:
 		rule := change.Rules[0]
 		if slices.ContainsFunc(cfg.Access, func(existing AccessRule) bool { return existing.Port == rule.Port }) ||
-			rule.GUID != "" || (rule.LegacyMode != "" && rule.LegacyMode != "disabled") || len(rule.LegacyClients) != 0 {
+			rule.GUID != "" {
 			v2Error(w, http.StatusBadRequest, "invalid_port_change")
 			return
 		}
 		rule.PortID, err = randomID(18)
 		newPortID = rule.PortID
-		rule.LegacyMode = "disabled"
 		next.Access = append(next.Access, rule)
 	case len(path) == 2 && (r.Method == http.MethodPut || r.Method == http.MethodDelete):
 		id := path[1]
@@ -304,12 +303,6 @@ func (c *adminController) portsHTTP(w http.ResponseWriter, r *http.Request, path
 				if rule.Port != original[i].Port || rule.GUID != original[i].GUID {
 					v2Error(w, http.StatusBadRequest, "port_or_alias_changed")
 					return
-				}
-				if rule.LegacyMode != "disabled" && rule.GUID == "" {
-					rule.GUID, err = randomID(24)
-					if err != nil {
-						break
-					}
 				}
 				rule.PortID = id
 				next.Access = append(next.Access, rule)
