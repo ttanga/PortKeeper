@@ -244,7 +244,38 @@ for _ in {1..20}; do
   sleep 1
 done
 (( healthy )) || { echo "PortKeeper failed its local health check after HTTPS setup." >&2; exit 1; }
-bootstrap_info=$("$app/portkeeper" -config "$config" -bootstrap-info)
+bootstrap_info=$("$app/portkeeper" -config "$config" -bootstrap-info")
+admin_listen_port=$(sed -nE 's/.*"listen_addr"[[:space:]]*:[[:space:]]*"[^"]*:([0-9]+)".*/\1/p' <<<"$bootstrap_info")
+[[ "$admin_listen_port" =~ ^[0-9]{1,5}$ ]] && ((10#$admin_listen_port >= 1 && 10#$admin_listen_port <= 65535 )) || {
+  echo "Could not determine the configured HTTPS administration port." >&2
+  exit 1
+}
+if command -v ufw >/dev/null 2>&1; then
+  ufw_status=$(ufw status 2>&1) || { echo "Could not inspect UFW status: $ufw_status" >&2; exit 1; }
+  if grep -q '^Status: active
+printf 'PK_RESULT:%s\n' "$bootstrap_info"
+progress "HTTPS is ready; returning the public certificate"
+systemctl enable --now portkeeper-update.path portkeeper-update.timer
+progress "Server installation and HTTPS bootstrap completed"
+echo "Installed PortKeeper $release_tag. Configuration: $config"
+if [[ "$mode" == install ]]; then
+  echo "Create browser administrator if needed: $app/portkeeper -config $config -admin-create -admin-user admin"
+fi
+ <<<"$ufw_status"; then
+    progress "Opening HTTPS administration TCP port $admin_listen_port to the Internet in UFW"
+    ufw allow "$admin_listen_port/tcp"
+    ufw_status=$(ufw status 2>&1) || { echo "Could not verify UFW rules: $ufw_status" >&2; exit 1; }
+    grep -Eq "^$admin_listen_port/tcp[[:space:]]+ALLOW IN[[:space:]]+Anywhere" <<<"$ufw_status" || {
+      echo "UFW did not confirm public access to TCP port $admin_listen_port." >&2
+      exit 1
+    }
+    echo "UFW allows TCP $admin_listen_port from Anywhere (IPv4; IPv6 follows the UFW IPv6 setting)."
+  else
+    progress "UFW is inactive; leaving host firewall state unchanged"
+  fi
+else
+  progress "UFW is not installed; leaving host firewall state unchanged"
+fi
 printf 'PK_CLI:%s -config %s\n' "$app/portkeeper" "$config"
 printf 'PK_RESULT:%s\n' "$bootstrap_info"
 progress "HTTPS is ready; returning the public certificate"
