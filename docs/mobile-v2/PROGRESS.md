@@ -53,3 +53,6 @@ Use the [manual acceptance checklist](OPERATIONS.md#manual-acceptance-in-a-dispo
 - `afad115` signed packaging and managed Linux migration and rollback.
 - `0c4bb17` integration and security review fixes.
 - `d10af1f` server diagnostics and update availability in Flutter.
+
+### Managed updater self-update
+Implemented fixed launcher and atomic activation of the signed worker after application commit. Previous worker retained for manual recovery. Existing deployments require one-time verified migration. Unit/timer changes still require installer. Pending: isolated integration tests including interruption during activation and rollback, shell syntax/build checks, and operator acceptance. No live deployment performed.
