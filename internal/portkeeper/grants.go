@@ -86,12 +86,15 @@ func (s *Server) grantLocked(port uint16, ip net.IP, ttl time.Duration, comment 
 	return entry, nil
 }
 
+const maxManualTTL = 365 * 24 * time.Hour
+
 func (s *Server) manualGrantLocked(port uint16, input ManualGrantInput, renew bool) (AccessState, error) {
 	ip, err := parseGrantIP(input.IP)
-	if err != nil || input.TTLSeconds < 0 || input.TTLSeconds > int64(s.ttl/time.Second) {
+	if err != nil || input.TTLSeconds < 0 || input.TTLSeconds > int64(maxManualTTL/time.Second) {
 		return AccessState{}, errGrantInput
 	}
 	ttl := s.ttl
+	if ttl > maxManualTTL { ttl = maxManualTTL }
 	if input.TTLSeconds > 0 {
 		ttl = time.Duration(input.TTLSeconds) * time.Second
 	}
