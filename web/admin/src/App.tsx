@@ -147,7 +147,7 @@ export default function App() {
       const result = await response.json();
       setConfig(result.config);
       setConfigTag(response.headers.get("ETag") ?? "");
-      setMessage(t("configuration_saved_and_firewall_rules_updated"));
+      setMessage(t("configuration_saved_and_firewall_rules_updated") + (result.restart_required ? " " + t("tls_restart_help") : ""));
     } catch (e) { setError(String(e)); }
     finally { setBusy(false); }
   }
@@ -213,16 +213,6 @@ export default function App() {
       setMessage(t("settings_imported_and_applied") + (result.restart_required ? t("restart_portkeeper_to_apply_tls_settings") : ""));
     } catch (e) { setError(String(e)); }
     finally { setBusy(false); if (importInput.current) importInput.current.value = ""; }
-  }
-
-  async function applyFirewall() {
-    setBusy(true); setError(""); setMessage("");
-    try {
-      const response = await api("/api/firewall/apply", { method: "POST" });
-      const result = await response.json();
-      setMessage(t("firewall_applied", {ports: result.ports.join(", ")}));
-    } catch (e) { setError(String(e)); }
-    finally { setBusy(false); }
   }
 
   async function copyGuidURL(guid: string) {
@@ -323,7 +313,7 @@ export default function App() {
             <label className="wide">{t("state_file")}<input value={config.state_file} disabled /></label>
           </div>
         </section>
-          <section className="panel"><h2>{t("tls_certificates")}</h2><p className="muted">{t("tls_shared_reload_help")}</p><div className="form-grid"><label className="wide">{t("tls_cert_path")}<input value={config.admin.tls_cert_file} disabled={!config.admin.https} onChange={e => setConfig({...config, admin:{...config.admin,tls_cert_file:e.target.value}})} /></label><label className="wide">{t("tls_key_path")}<input value={config.admin.tls_key_file} disabled={!config.admin.https} onChange={e => setConfig({...config, admin:{...config.admin,tls_key_file:e.target.value}})} /></label></div></section>
+          <section className="panel"><h2>{t("tls_certificates")}</h2><label className="tls-toggle"><input type="checkbox" role="switch" checked={config.admin.https} onChange={e => setConfig({...config, admin:{...config.admin,https:e.target.checked}})} />{t("use_tls")}</label><p className="muted">{t("tls_restart_help")}</p><p className="muted">{t("tls_shared_reload_help")}</p><div className="form-grid"><label className="wide">{t("tls_cert_path")}<input value={config.admin.tls_cert_file} disabled={!config.admin.https} onChange={e => setConfig({...config, admin:{...config.admin,tls_cert_file:e.target.value}})} /></label><label className="wide">{t("tls_key_path")}<input value={config.admin.tls_key_file} disabled={!config.admin.https} onChange={e => setConfig({...config, admin:{...config.admin,tls_key_file:e.target.value}})} /></label></div></section>
           <div className="footer-actions"><button className="secondary" onClick={loadConfig} disabled={busy}>{t("discard_changes")}</button><button onClick={saveConfig} disabled={busy}>{t("save_settings")}</button></div>
         </>}
         {page === "rules" && <section className="panel">
@@ -340,12 +330,6 @@ export default function App() {
           </tbody></table></div>
           <div className="footer-actions"><button className="secondary" onClick={() => {loadConfig();setExpandedRule(null);}} disabled={busy}>{t("discard_changes")}</button><button onClick={async () => {await saveConfig();}} disabled={busy}>{busy ? t("saving") : t("save_configuration")}</button></div>
         </section>}
-        {page === "settings" && <>        <section className="panel firewall-panel">
-          <div><h2>Firewall</h2><p className="muted">{t("rebuild_portkeeper_chains_and_rules_from_current_access_rules_including_permanent_cidrs")}</p></div>
-          <button className="secondary" onClick={applyFirewall} disabled={busy}>{t("apply_firewall_rules")}</button>
-        </section>
-        <section className="security-note"><b>{t("administrative_connection")} {config.admin.https ? "HTTPS" : "HTTP"}</b><p>{t("the_admin_interface_listens_on_port_8083_http_transmits_credentials_and_cookies_without_tls_use_https_for_internet_access_tls_settings_are_in_config_yaml_and_require_a_restart")}</p></section>
-        </>}
       </main>
     </div>
   );
