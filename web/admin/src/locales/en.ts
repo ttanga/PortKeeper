@@ -207,5 +207,18 @@ export default {
   "duration_hours": "Duration in hours",
   "invalid_duration": "Enter a duration from 1 hour to 365 days",
   "renew_for_24_hours": "Renew for 24 hours",
-  "expires_at": "Expires at"
+  "expires_at": "Expires at",
+  "use_tls": "Use TLS",
+  "tls_restart_help": "Changing HTTP/HTTPS requires a manual restart: sudo systemctl restart portkeeper. Configure Nginx and restrict direct HTTP access before disabling TLS.",
+  "export_tab_credentials": "Credentials",
+  "export_tab_all": "All ports",
+  "export_tab_port": "Single port",
+  "export_tab_command": "curl command",
+  "export_help_credentials": "Reusable client credentials. Supply the URL separately.",
+  "export_help_all": "Configuration for all ports permitted at export time.",
+  "export_help_port": "Configuration for the selected port.",
+  "export_help_command": "The command contains a secret. Avoid shell history; prefer a config file.",
+  "export_file_permissions": "Move the downloaded file to your home directory and restrict permissions before running:",
+  "copy_usage": "Copy instructions",
+  "copy": "Copy"
 };
