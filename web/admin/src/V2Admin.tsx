@@ -330,14 +330,14 @@ export function ServerAdmin({ api }: { api: API }) {
 
     </section>}
     <section className="server-block"><h3>{t("administrator_devices")}</h3>    {devices.length === 0 && <p className="muted">{t("no_enrolled_devices")}</p>}
-    <div className="table-scroll"><table className="data-table"><thead><tr><th>{t("name")}</th><th>ID</th><th>{t("time")}</th><th>{t("actions")}</th></tr></thead><tbody>{devices.map(device => <tr key={device.id}>
-      <td>{device.name}</td><td><code>{device.id}</code></td><td>{formatDate(device.created_at)}</td><td>{device.revoked ? "· " + t("revoked") :
-        <button className="secondary compact" disabled={busy} onClick={() => {
+    <div className="table-scroll"><table className="data-table"><thead><tr><th>{t("name")}</th><th>{t("time")}</th><th>{t("actions")}</th></tr></thead><tbody>{devices.map(device => <tr key={device.id}>
+      <td><strong>{device.name}</strong><details><summary>ID</summary><code>{device.id}</code></details></td><td>{formatDate(device.created_at)}</td><td>{device.revoked ? "· " + t("revoked") :
+        <><button className="secondary compact" disabled={busy} onClick={() => { const name = window.prompt(t("device_name"), device.name)?.trim(); if (name && name !== device.name) void run(async () => { await api(v2 + "/devices/" + device.id, { method: "PUT", body: JSON.stringify({ name }) }); await refresh(); }); }}>{t("rename_device")}</button><button className="secondary compact" disabled={busy} onClick={() => {
           if (window.confirm(t("revoke_this_device_s_signed_api_access"))) void run(async () => {
             await api(v2 + "/devices/" + device.id, { method: "DELETE" });
             await refresh();
           });
-        }}>{t("revoke")}</button>}
+        }}>{t("revoke")}</button></>}
     </td></tr>)}</tbody></table></div>
 </section>
   </section>;
