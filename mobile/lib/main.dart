@@ -1869,6 +1869,27 @@ class _ManagementPageState extends State<ManagementPage> {
     await load();
   }
 
+  Future<void> renameDevice(Json device) async {
+    final values = await ask(context, 'Rename device', [
+      Input('Device name', value: device['name'] as String),
+    ]);
+    if (values == null || !mounted) return;
+    final name = values.first.trim();
+    if (name.isEmpty || name.runes.length > 80) {
+      setState(() => error = 'Enter a device name of 1–80 characters.');
+      return;
+    }
+    setState(() { busy = true; error = null; });
+    try {
+      await widget.api.call('PUT', 'devices/${device['id']}', body: {'name': name});
+      if (mounted) await load();
+    } catch (e) {
+      if (mounted) setState(() => error = displayError(e));
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
   Future<void> revoke(Json device) async {
     if (!await confirm(
           context,
@@ -1976,9 +1997,19 @@ class _ManagementPageState extends State<ManagementPage> {
                 subtitle: Text('${device['id']}\n${formatMobileDate(device['created_at'])}'),
                 trailing: device['revoked'] == true
                     ? const Text('Revoked')
-                    : TextButton(
-                        onPressed: busy ? null : () => revoke(device),
-                        child: const Text('Revoke'),
+                    : PopupMenuButton<String>(
+                        enabled: !busy,
+                        itemBuilder: (context) => [
+                          const PopupMenuItem(value: 'rename', child: Text('Rename')),
+                          PopupMenuItem(value: 'revoke', child: Text('Revoke', style: TextStyle(color: Theme.of(context).colorScheme.error))),
+                        ],
+                        onSelected: (action) async {
+                          if (action == 'rename') {
+                            await renameDevice(device);
+                          } else if (action == 'revoke') {
+                            await revoke(device);
+                          }
+                        },
                       ),
               ),
           ],
