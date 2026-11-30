@@ -1,4 +1,4 @@
-import { t, useLanguage, LanguageSelector } from "./i18n";
+import { t, formatDate, useLanguage, LanguageSelector } from "./i18n";
 import { Fragment, useEffect, useState, useRef, type FormEvent } from "react";
 
 import { AuditAdmin, AutomationAdmin, ManualGrants, PortCreator, ServerAdmin, type Rule } from "./V2Admin";
@@ -12,7 +12,7 @@ function remainingTime(expiresAt: string, now: number) {
   const hours = Math.floor(seconds / 3600);
   const minutes = Math.floor((seconds % 3600) / 60);
   const secs = seconds % 60;
-  return hours ? `${hours} ч ${minutes} мин` : `${minutes} мин ${secs} сек`;
+  return hours ? `${hours} ${t("hour_short")} ${minutes} ${t("minute_short")}` : `${minutes} ${t("minute_short")} ${secs} ${t("second_short")}`;
 }
 
 type Config = {
@@ -200,7 +200,7 @@ export default function App() {
     try {
       const response = await api("/api/firewall/apply", { method: "POST" });
       const result = await response.json();
-      setMessage(`Правила PortKeeper применены для портов: ${result.ports.join(", ")}.`);
+      setMessage(t("firewall_applied", {ports: result.ports.join(", ")}));
     } catch (e) { setError(String(e)); }
     finally { setBusy(false); }
   }
@@ -237,7 +237,7 @@ export default function App() {
       const result = await response.json();
       setAccessStatus(previous => ({ ip: result.ip, entries: [...(previous && previous.ip === result.ip ? previous.entries.filter(entry => entry.port !== result.port) : []), { port: result.port, ip: result.ip, expires_at: result.expires_at }] }));
       setNow(Date.now());
-      setMessage(`Доступ к TCP-порту ${result.port} открыт для IP ${result.ip} до ${new Date(result.expires_at).toLocaleString()}.`);
+      setMessage(t("access_granted", {port: result.port, ip: result.ip, date: formatDate(result.expires_at)}));
     } catch (e) { setError(String(e)); }
     finally { setBusy(false); }
   }
@@ -267,7 +267,7 @@ export default function App() {
     </main>
   );
 
-  if (!config) return <main className="center"><div className="panel">{error || "Загрузка конфигурации…"}</div></main>;
+  if (!config) return <main className="center"><div className="panel">{error || t("loading_configuration")}</div></main>;
   
 
   return (
@@ -312,7 +312,7 @@ export default function App() {
           <div className="section-title"><div><h2>{t("access_rules")}</h2><p className="muted">{t("changes_take_effect_after_saving_the_configuration")}</p></div><button className="secondary compact" onClick={() => { if (window.location.protocol === "https:") { setCreatePort(true); return; } setConfig({ ...config, access: [...config.access, { service_name: "", guid: "", legacy_mode: "disabled", port: 8080, path: "/", allowed_networks: [] }] }); setExpandedRule(config.access.length); }}>{t("add_rule")}</button></div>
           {createPort && <PortCreator api={api} onSave={() => { setCreatePort(false); void loadConfig(); }} onCancel={() => setCreatePort(false)} />}
           <div className="table-scroll"><table className="access-table"><thead><tr><th>{t("service")}</th><th>GUID</th><th>{t("tcp_port")}</th><th>CIDR</th><th>{t("actions")}</th></tr></thead><tbody>
-            {config.access.map((rule, index) => <Fragment key={index}><tr><td className="service-cell"><input aria-label={t("service_name")} value={rule.service_name ?? ""} maxLength={120} placeholder="Название" onChange={e => updateRule(index, { service_name: e.target.value })}/>{(() => { const entry = accessStatus?.entries.find(item => item.port === rule.port && Date.parse(item.expires_at) > now); return entry ? <span className="access-remaining" title={`Текущий IP ${entry.ip}, доступ до ${new Date(entry.expires_at).toLocaleString()}`}>{t("available_for_my_ip")} {remainingTime(entry.expires_at, now)}</span> : <span className="access-unavailable" title="Для текущего IP нет активного временного разрешения">{t("unavailable_for_my_ip")}</span>; })()}</td>
+            {config.access.map((rule, index) => <Fragment key={index}><tr><td className="service-cell"><input aria-label={t("service_name")} value={rule.service_name ?? ""} maxLength={120} placeholder={t("name")} onChange={e => updateRule(index, { service_name: e.target.value })}/>{(() => { const entry = accessStatus?.entries.find(item => item.port === rule.port && Date.parse(item.expires_at) > now); return entry ? <span className="access-remaining" title={t("current_ip_until", {ip: entry.ip, date: formatDate(entry.expires_at)})}>{t("available_for_my_ip")} {remainingTime(entry.expires_at, now)}</span> : <span className="access-unavailable" title={t("no_active_temporary_grant_for_the_current_ip")}>{t("unavailable_for_my_ip")}</span>; })()}</td>
               <td className="guid-cell"><input className="guid-input" aria-label="GUID" value={rule.guid} spellCheck={false} readOnly />
                 <details className="guid-settings"><summary>{t("guid_settings")}</summary><label>{t("guid_mode")}<select value={rule.legacy_mode ?? "optional"} onChange={e => {
                   const legacy_mode = e.target.value as Rule["legacy_mode"];
@@ -323,14 +323,14 @@ export default function App() {
                 {rule.legacy_mode === "required" && <label>{t("allowed_client_ids")}<input value={(rule.legacy_clients ?? []).join(",")} onChange={e => updateRule(index, { legacy_clients: e.target.value.split(",") })} /></label>}
               </details></td>
               <td><input className="port-input" aria-label={t("tcp_port")} type="number" min="1" max="65535" value={rule.port} onChange={e => updateRule(index, { port: Number(e.target.value) })}/></td>
-              <td><button className="secondary compact cidr-toggle" aria-expanded={expandedRule === index} onClick={() => setExpandedRule(expandedRule === index ? null : index)}><span>{(rule.allowed_networks ?? []).length} сетей</span><span className="cidr-chevron" aria-hidden="true">{expandedRule === index ? "▴" : "▾"}</span></button></td>
-              <td className="actions-cell"><div className="table-actions"><button className="secondary compact" onClick={() => copyGuidURL(rule.guid, rule.legacy_mode === "required")} disabled={busy || !config.public_base_url || rule.legacy_mode === "disabled"} title={t("copy_guid_url")}>{t("copy_url")}</button><button className="secondary compact" onClick={() => grantCurrentIP(rule.port)} disabled={busy} title={t("open_for_my_current_ip")}>{t("open_for_my_ip")}</button><button className="secondary compact" aria-expanded={grantRow === index} onClick={() => setGrantRow(grantRow === index ? null : index)} disabled={!rule.port_id}>{t("other_ip")}</button><button className="secondary compact" disabled={!rule.port_id} onClick={() => { setAutomationPort(rule.port_id ?? ""); setPage("automation"); }}>{t("automation")}</button><button className="secondary compact" onClick={() => openService(rule.port, rule.path)} title="Открыть HTTPS-страницу сервиса в новой вкладке">{t("open_in_browser")}</button><button className="secondary compact path-toggle" aria-label="Редактировать Path" title="Редактировать путь URL" aria-expanded={expandedPath === index} onClick={() => { setExpandedPath(expandedPath === index ? null : index); setExpandedRule(null); }}>▾</button><button className="icon-button danger-text delete-rule" title="Удалить правило" aria-label="Удалить правило" onClick={() => { setConfig({ ...config, access: config.access.filter((_, i) => i !== index) }); setExpandedRule(null); }}>×</button></div></td></tr>
+              <td><button className="secondary compact cidr-toggle" aria-expanded={expandedRule === index} onClick={() => setExpandedRule(expandedRule === index ? null : index)}><span>{(rule.allowed_networks ?? []).length} {t("networks")}</span><span className="cidr-chevron" aria-hidden="true">{expandedRule === index ? "▴" : "▾"}</span></button></td>
+              <td className="actions-cell"><div className="table-actions"><button className="secondary compact" onClick={() => copyGuidURL(rule.guid, rule.legacy_mode === "required")} disabled={busy || !config.public_base_url || rule.legacy_mode === "disabled"} title={t("copy_guid_url")}>{t("copy_url")}</button><button className="secondary compact" onClick={() => grantCurrentIP(rule.port)} disabled={busy} title={t("open_for_my_current_ip")}>{t("open_for_my_ip")}</button><button className="secondary compact" aria-expanded={grantRow === index} onClick={() => setGrantRow(grantRow === index ? null : index)} disabled={!rule.port_id}>{t("other_ip")}</button><button className="secondary compact" disabled={!rule.port_id} onClick={() => { setAutomationPort(rule.port_id ?? ""); setPage("automation"); }}>{t("automation")}</button><button className="secondary compact" onClick={() => openService(rule.port, rule.path)} title={t("open_service_https_page_in_a_new_tab")}>{t("open_in_browser")}</button><button className="secondary compact path-toggle" aria-label={t("edit_path")} title={t("edit_url_path")} aria-expanded={expandedPath === index} onClick={() => { setExpandedPath(expandedPath === index ? null : index); setExpandedRule(null); }}>▾</button><button className="icon-button danger-text delete-rule" title={t("delete_rule")} aria-label={t("delete_rule")} onClick={() => { setConfig({ ...config, access: config.access.filter((_, i) => i !== index) }); setExpandedRule(null); }}>×</button></div></td></tr>
               {grantRow === index && <tr className="cidr-detail-row"><td colSpan={5}><ManualGrants api={api} port={rule.port} onChange={() => void loadAccessStatus()} /></td></tr>}
-              {expandedPath === index && <tr className="cidr-detail-row"><td colSpan={5}><div className="cidr-editor path-editor"><div className="section-title"><div><h3>Path — {rule.service_name || `порт ${rule.port}`}</h3><p className="muted">{t("path_after_the_port_starts_with_default")}</p></div><button className="secondary compact" onClick={() => setExpandedPath(null)}>{t("collapse")}</button></div><input aria-label={t("service_url_path")} value={rule.path ?? "/"} placeholder="/" onChange={e => updateRule(index, { path: e.target.value })} /></div></td></tr>}
-              {expandedRule === index && <tr className="cidr-detail-row"><td colSpan={5}><div className="cidr-editor"><div className="section-title"><div><h3>CIDR — {rule.service_name || `порт ${rule.port}`}</h3><p className="muted">{t("permanently_allowed_networks_one_per_line_temporary_guid_access_is_separate")}</p></div><button className="secondary compact" onClick={() => setExpandedRule(null)}>{t("collapse")}</button></div><textarea rows={5} spellCheck={false} placeholder={"160.79.104.0/21\n153.61.208.0/20"} value={(rule.allowed_networks ?? []).join("\n")} onChange={e => updateRule(index, { allowed_networks: e.target.value.split(/\r?\n/).map(x => x.trim()).filter(Boolean) })}/></div></td></tr>}
+              {expandedPath === index && <tr className="cidr-detail-row"><td colSpan={5}><div className="cidr-editor path-editor"><div className="section-title"><div><h3>Path — {rule.service_name || t("port_number", {port: rule.port})}</h3><p className="muted">{t("path_after_the_port_starts_with_default")}</p></div><button className="secondary compact" onClick={() => setExpandedPath(null)}>{t("collapse")}</button></div><input aria-label={t("service_url_path")} value={rule.path ?? "/"} placeholder="/" onChange={e => updateRule(index, { path: e.target.value })} /></div></td></tr>}
+              {expandedRule === index && <tr className="cidr-detail-row"><td colSpan={5}><div className="cidr-editor"><div className="section-title"><div><h3>CIDR — {rule.service_name || t("port_number", {port: rule.port})}</h3><p className="muted">{t("permanently_allowed_networks_one_per_line_temporary_guid_access_is_separate")}</p></div><button className="secondary compact" onClick={() => setExpandedRule(null)}>{t("collapse")}</button></div><textarea rows={5} spellCheck={false} placeholder={"160.79.104.0/21\n153.61.208.0/20"} value={(rule.allowed_networks ?? []).join("\n")} onChange={e => updateRule(index, { allowed_networks: e.target.value.split(/\r?\n/).map(x => x.trim()).filter(Boolean) })}/></div></td></tr>}
             </Fragment>)}
           </tbody></table></div>
-          <div className="footer-actions"><button className="secondary" onClick={() => {loadConfig();setExpandedRule(null);}} disabled={busy}>{t("discard_changes")}</button><button onClick={async () => {await saveConfig();}} disabled={busy}>{busy ? "Сохранение…" : "Сохранить конфигурацию"}</button></div>
+          <div className="footer-actions"><button className="secondary" onClick={() => {loadConfig();setExpandedRule(null);}} disabled={busy}>{t("discard_changes")}</button><button onClick={async () => {await saveConfig();}} disabled={busy}>{busy ? t("saving") : t("save_configuration")}</button></div>
         </section>}
         {page === "settings" && <>        <section className="panel firewall-panel">
           <div><h2>Firewall</h2><p className="muted">{t("rebuild_portkeeper_chains_and_rules_from_current_access_rules_including_permanent_cidrs")}</p></div>
