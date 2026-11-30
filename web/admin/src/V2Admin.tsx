@@ -268,7 +268,7 @@ export function AuditAdmin({ api }: { api: API }) {
 }
 
 type Device = { id: string; name: string; created_at: string; revoked: boolean };
-type Update = { phase: string; installed: string; available?: string; message?: string; notes?: string };
+type Update = { phase: string; installed: string; available?: string; message?: string; notes?: string; time?: string; last_checked?: string };
 
 export function ServerAdmin({ api, section = "server" }: { api: API; section?: "server" | "devices" | "history" }) {
   useLanguage();
@@ -348,7 +348,8 @@ export function ServerAdmin({ api, section = "server" }: { api: API; section?: "
     {section === "server" && capabilities.includes("updater") && <section className="server-block">
       <h3>{t("server_update")}</h3>
       {update && <div className="server-metrics"><div><small>{t("installed")}</small><strong>{update.installed}</strong></div><div><small>{t("available")}</small><strong>{update.available || "—"}</strong></div><div><small>{t("status")}</small><strong className={update.phase === "current" || (update.phase === "succeeded" && update.available === update.installed) ? "update-current" : update.phase === "available" ? "update-available" : ""}>{update.phase === "current" || (update.phase === "succeeded" && update.available === update.installed) ? t("server_up_to_date") : update.phase === "available" ? t("new_update_available") : phaseLabel(update.phase)}</strong></div></div>}
-      {update?.message && <p>{update.message}</p>}
+      {update?.last_checked && <p>{t("last_checked")}: {formatDate(update.last_checked)}</p>}
+      {update?.message && ["failed", "rolled_back"].includes(update.phase) && <p className="error">{update.message}</p>}
       <div className="table-actions update-buttons">
         <button className="secondary" disabled={busy || updateBusy || !!updateAction || !update} aria-busy={checking} onClick={() => void run(() => requestUpdate(false))}>{checking ? <><span className="update-spinner" aria-hidden="true" />{t("checking_for_updates")}</> : t("check_for_updates")}</button>
         <button disabled={busy || updateBusy || !!updateAction || update?.phase !== "available"} aria-busy={installing} onClick={() => void run(() => requestUpdate(true))}>{installing ? <><span className="update-spinner" aria-hidden="true" />{t("installing_update")}</> : t("install_update")}</button>
@@ -356,7 +357,7 @@ export function ServerAdmin({ api, section = "server" }: { api: API; section?: "
 
 
     </section>}
-    {section === "history" && <section className="server-block"><h3>{t("update_history_last_10")}</h3>      {history.length > 0 && <><div className="table-scroll"><table className="data-table"><thead><tr><th>{t("version")}</th><th>{t("status")}</th><th>{t("message")}</th></tr></thead><tbody>{[...history].reverse().slice(0, 10).map((entry, i) => <tr key={i}><td>{entry.installed}</td><td>{phaseLabel(entry.phase)}</td><td>{entry.message}</td></tr>)}</tbody></table></div></>}</section>}
+    {section === "history" && <section className="server-block"><h3>{t("update_history_last_10")}</h3>      {history.length > 0 && <><div className="table-scroll"><table className="data-table"><thead><tr><th>{t("version")}</th><th>{t("time")}</th></tr></thead><tbody>{[...history].reverse().filter(entry => entry.phase === "succeeded").slice(0, 10).map((entry, i) => <tr key={i}><td>{entry.installed}</td><td>{entry.time ? formatDate(entry.time) : "—"}</td></tr>)}</tbody></table></div></>}</section>}
     {section === "devices" && <section className="server-block"><h3>{t("administrator_devices")}</h3>    {devices.length === 0 && <p className="muted">{t("no_enrolled_devices")}</p>}
     <div className="table-scroll"><table className="data-table"><thead><tr><th>{t("name")}</th><th>{t("time")}</th><th>{t("actions")}</th></tr></thead><tbody>{devices.map(device => <tr key={device.id}>
       <td><strong>{device.name}</strong><details><summary>ID</summary><code>{device.id}</code></details></td><td>{formatDate(device.created_at)}</td><td className="device-actions">{device.revoked ? "· " + t("revoked") :
