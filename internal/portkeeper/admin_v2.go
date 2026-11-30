@@ -109,6 +109,27 @@ func (c *adminController) devicesHTTP(w http.ResponseWriter, r *http.Request, pa
 		writeAdminJSON(w, http.StatusOK, map[string]any{"devices": devices})
 		return
 	}
+	if len(path) == 2 && r.Method == http.MethodPut {
+		var input struct { Name string `json:"name"` }
+		if decodeV2(w, r, &input) != nil {
+			v2Error(w, http.StatusBadRequest, "invalid_device_name")
+			return
+		}
+		c.service.mu.Lock()
+		defer c.service.mu.Unlock()
+		err := RenameAdminDevice(state, path[1], input.Name)
+		switch {
+		case errors.Is(err, errInvalidDeviceName):
+			v2Error(w, http.StatusBadRequest, "invalid_device_name")
+		case errors.Is(err, errDeviceMissing):
+			v2Error(w, http.StatusNotFound, "device_not_found")
+		case err != nil:
+			v2Error(w, http.StatusInternalServerError, "registry_write_failed")
+		default:
+			writeAdminJSON(w, http.StatusOK, map[string]bool{"renamed": true})
+		}
+		return
+	}
 	if len(path) == 2 && r.Method == http.MethodDelete {
 		c.service.mu.Lock()
 		defer c.service.mu.Unlock()
