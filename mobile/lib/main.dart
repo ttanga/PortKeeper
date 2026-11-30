@@ -557,7 +557,7 @@ class ProfileTile extends StatefulWidget {
   const ProfileTile({
     super.key,
     required this.profile,
-    required this.statusRevision,
+    this.statusRevision = 0,
     this.onOpen,
     this.onRemove,
   });
@@ -1964,11 +1964,17 @@ class _ManagementPageState extends State<ManagementPage> {
   void initState() {
     super.initState();
     unawaited(load());
-    if (widget.section == 'update') statusTimer = Timer.periodic(const Duration(seconds: 3), (_) async {
-      if (!mounted || busy || polling) return;
-      polling = true;
-      try { await load(quiet: true); } finally { polling = false; }
-    });
+    if (widget.section == 'update') {
+      statusTimer = Timer.periodic(const Duration(seconds: 3), (_) async {
+        if (!mounted || busy || polling) return;
+        polling = true;
+        try {
+          await load(quiet: true);
+        } finally {
+          polling = false;
+        }
+      });
+    }
   }
 
   Future<void> load({String? cursor, bool quiet = false}) async {
