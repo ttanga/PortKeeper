@@ -97,6 +97,21 @@ rollback() {
 }
 
 complete_install() {
+  # The stable launcher runs the root-owned worker from the managed work directory.
+  # Activate only after the application has passed health checks and committed.
+  if [[ -f "$job/backup/next-updater" ]]; then
+    if [[ -f "$job/worker" ]]; then
+      install -m 0700 "$job/worker" "$job/backup/previous-updater.new"
+      if [[ ! -f "$job/backup/previous-updater" ]]; then
+        mv -fT "$job/backup/previous-updater.new" "$job/backup/previous-updater"
+      else
+        rm -f "$job/backup/previous-updater.new"
+      fi
+    fi
+    install -o root -g root -m 0700 "$job/backup/next-updater" "$job/.worker-new"
+    mv -fT "$job/.worker-new" "$job/worker"
+    sync -f "$job"
+  fi
   installed=$available
   updater_status succeeded 'The new version started and passed local health checks.'
   sync -f "$status"
@@ -211,9 +226,13 @@ request "$download/$asset" --max-filesize 67108864 -o "$scratch/$asset"
 # Extract only the named binary as bytes, without applying archive metadata.
 tar -xOzf "$scratch/$asset" portkeeper > "$scratch/portkeeper"
 verify_arch "$scratch/portkeeper"
+tar -xOzf "$scratch/$asset" portkeeper-update > "$scratch/next-updater"
+test -s "$scratch/next-updater"
+bash -n "$scratch/next-updater"
 updater_status installing 'Taking a backup and installing the verified binary.'
 mkdir -p "$job/backup"
-rm -f "$job/backup/state.tar"
+rm -f "$job/backup/state.tar" "$job/backup/previous-updater" "$job/backup/next-updater"
+install -m 0700 "$scratch/next-updater" "$job/backup/next-updater"
 install -m 0755 "$install_root/portkeeper" "$job/backup/portkeeper"
 printf '%s\n' "$installed" > "$job/backup/version"
 printf '%s\n' "$available" > "$job/backup/target-version"
