@@ -306,3 +306,7 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
 .legacy-guid-field { display:flex; align-items:center; gap:6px; position:static; }
 .legacy-guid-field .guid-input { flex:1; min-width:120px; padding-right:8px; }
 .legacy-guid-field .guid-refresh { position:static; transform:none; }
+
+.update-banner { position: sticky; top: 0; z-index: 20; display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px max(24px, calc((100vw - 1392px)/2)); background:#302817; color:#fde68a; border-bottom:1px solid #80652a; font-size:14px; }
+.update-banner button { flex-shrink:0; }
+@media(max-width:700px){ .update-banner { padding:8px 14px; font-size:12px; } }
