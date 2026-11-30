@@ -237,3 +237,6 @@ button.compact, .table-actions button { box-sizing:border-box; min-height:34px; 
 .credential-export { display:grid; gap:12px; margin-top:18px; padding:16px; border:1px solid #30425c; border-radius:10px; }
 .credential-export > label { display:grid; gap:6px; }
 .credential-export > button { justify-self:start; }
+
+button.danger-text { color:#fecaca; background:#451c27; border:1px solid #b45360; }
+button.danger-text:hover:not(:disabled) { color:#fff; background:#991b1b; border-color:#ef4444; }
