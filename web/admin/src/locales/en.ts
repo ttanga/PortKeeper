@@ -225,7 +225,7 @@ export default {
   "export_help_command": "The command contains a secret. Avoid shell history; prefer a config file.",
   "export_file_permissions": "Move the downloaded file to your home directory and restrict permissions before running:",
   "copy_usage": "Copy instructions",
-  "copy": "Copy"
+  "copy": "Copy",
   "access": "Access",
   "overview": "Overview",
   "legacy_guid": "Legacy GUID",
