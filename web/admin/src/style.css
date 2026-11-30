@@ -287,3 +287,12 @@ input[type="number"] { appearance:textfield; -moz-appearance:textfield; }
 input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-outer-spin-button { -webkit-appearance:none; margin:0; }
 @media(max-width:950px){ .manual-grant-form { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 @media(max-width:600px){ .manual-grant-form { grid-template-columns:1fr; } }
+
+.tls-toggle .tls-switch { display:inline-flex; align-items:center; flex:0 0 44px; width:44px; height:24px; padding:3px; border:1px solid #64748b; border-radius:999px; background:#475569; cursor:pointer; }
+.tls-switch span { display:block; width:16px; height:16px; border-radius:50%; background:#fff; transition:transform .15s ease; }
+.tls-toggle .tls-switch[aria-checked="true"] { background:#2563eb; border-color:#60a5fa; }
+.tls-switch[aria-checked="true"] span { transform:translateX(18px); }
+.tls-switch:focus-visible { outline:2px solid #93c5fd; outline-offset:3px; }
+.restart-command { display:flex; align-items:center; gap:12px; padding:8px 12px; border:1px solid #334155; border-radius:8px; background:#0b1220; margin:10px 0; }
+.restart-command code { flex:1; min-width:0; overflow-wrap:anywhere; user-select:all; }
+.restart-command button { display:grid; place-items:center; flex-shrink:0; padding:7px; }
