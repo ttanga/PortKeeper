@@ -198,5 +198,9 @@ export default {
   "download_credentials": "Download credentials",
   "download_full_config": "Download full config",
   "server_up_to_date": "Server is up to date",
-  "new_update_available": "New update available"
+  "new_update_available": "New update available",
+  "tls_certificates": "TLS certificates",
+  "tls_cert_path": "Certificate path (fullchain.pem)",
+  "tls_key_path": "Private key path",
+  "tls_shared_reload_help": "The public API and admin share one TLS pair. After saving, certificates reload automatically every 10 seconds. Files must be readable by the PortKeeper service. External Nginx certificates are configured separately."
 };
