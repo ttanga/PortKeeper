@@ -2024,7 +2024,7 @@ class _ManagementPageState extends State<ManagementPage> {
                   '${event['method']} · ${event['result']} · TCP ${event['port'] ?? '—'}',
                 ),
                 subtitle: Text(
-                  '${formatMobileDate(event['time'])}\n${event['actor'] ?? 'Unknown actor'} (${event['verified'] == true ? 'verified' : 'self-asserted'})\n${event['source_ip'] ?? '—'} → ${event['target_ip'] ?? '—'}\n${event['reason'] ?? ''}',
+                  '${formatMobileDate(event['time'])}\n${event['actor_name'] ?? event['actor'] ?? 'Unknown client'}${event['verified'] == true ? '' : ' (unverified)'}\n${event['source_ip'] == event['target_ip'] || event['target_ip'] == null ? 'IP: ${event['source_ip'] ?? '—'}' : 'Source IP: ${event['source_ip'] ?? '—'}\nTarget IP: ${event['target_ip']}'}${(event['reason'] as String? ?? '').isEmpty ? '' : '\n${event['reason']}'}',
                 ),
               ),
             if ((data['next_before'] as String? ?? '').isNotEmpty)
