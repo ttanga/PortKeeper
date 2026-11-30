@@ -198,5 +198,9 @@ export default {
   "download_credentials": "Скачать учётные данные",
   "download_full_config": "Скачать конфиг всех портов",
   "server_up_to_date": "Сервер обновлён до последней версии",
-  "new_update_available": "Доступно новое обновление"
+  "new_update_available": "Доступно новое обновление",
+  "tls_certificates": "TLS-сертификаты",
+  "tls_cert_path": "Путь к сертификату (fullchain.pem)",
+  "tls_key_path": "Путь к закрытому ключу",
+  "tls_shared_reload_help": "Публичный API и админка используют общую пару TLS. После сохранения сертификаты перечитываются автоматически каждые 10 секунд. Файлы должны быть доступны сервису PortKeeper. Сертификаты внешнего Nginx настраиваются отдельно."
 };
