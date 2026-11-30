@@ -226,3 +226,14 @@ button.compact, .table-actions button { box-sizing:border-box; min-height:34px; 
 .port-permissions fieldset > button { margin:8px 8px 0 0; }
 @media(min-width:701px) { .access-table th:nth-child(1), .access-table td.service-cell { width:19%; } .access-table th:nth-child(2) { width:24%; } .access-table th:nth-child(4), .access-table td:nth-child(4) { width:85px; } }
 @media(max-width:700px) { .rule-detail-fields { grid-template-columns:1fr; } .guid-field { grid-column:2; } }
+
+.allowed-port-picker { width:fit-content; max-width:100%; margin:0; border-color:#30425c; padding:10px 14px; }
+.allowed-port-options { display:flex; flex-wrap:wrap; gap:8px 20px; margin-top:10px; }
+.allowed-port-options label { display:flex; align-items:center; gap:7px; }
+.editor-form > label { max-width:520px; }
+.editor-form > .table-actions { display:flex; justify-content:flex-start; flex-wrap:wrap; gap:8px; }
+.editor-form > .table-actions button { min-height:36px; padding:8px 14px; font-size:13px; }
+.data-table button.active { background:#2563eb; border:1px solid #60a5fa; }
+.credential-export { display:grid; gap:12px; margin-top:18px; padding:16px; border:1px solid #30425c; border-radius:10px; }
+.credential-export > label { display:grid; gap:6px; }
+.credential-export > button { justify-self:start; }
