@@ -231,4 +231,6 @@ export default {
   "legacy_guid": "Legacy GUID",
   "legacy_guid_help": "GUIDs are legacy access secrets. Saving a rotated GUID invalidates its old link.",
   "legacy_enabled": "Enabled",
+  "show_guid": "Show GUID",
+  "hide_guid": "Hide GUID",
 };
