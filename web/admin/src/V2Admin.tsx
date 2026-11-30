@@ -27,7 +27,7 @@ export function ManualGrants({ api, port, onChange }: { api: API; port: number; 
   const [entries, setEntries] = useState<Grant[]>([]);
   const [max, setMax] = useState(0);
   const [ip, setIP] = useState("");
-  const [hours, setHours] = useState("");
+  const [hours, setHours] = useState("24");
   const [customHours, setCustomHours] = useState("24");
   const [comment, setComment] = useState("");
   const [busy, setBusy] = useState(false);
@@ -79,7 +79,16 @@ export function ManualGrants({ api, port, onChange }: { api: API; port: number; 
     <p className="muted">{t("anyone_sharing_the_target_ip_can_use_the_port_revoking_removes_the_entire_temporary_port_and_ip_pair_permanent_cidrs_still_apply")}</p>
     <form className="manual-grant-form" onSubmit={submit}>
       <label>{t("target_ip")}<input spellCheck={false} autoComplete="off" required maxLength={45} value={ip} onChange={e => setIP(e.target.value)} /></label>
-      <div className="styled-port-picker"><label>{t("duration")}</label><details><summary>{hours === "custom" ? t("custom_duration") : hours ? hours + " " + t("hour_short") : t("server_default")}</summary><div className="styled-port-options">{["", ...[1,6,24,168,720,8760].filter(h => h * 3600 <= max).map(String), "custom"].map(h => <button type="button" className="secondary compact" key={h} aria-pressed={hours === h} onClick={e => {setHours(h); e.currentTarget.closest("details")?.removeAttribute("open");}}>{h === "custom" ? t("custom_duration") : h ? h + " " + t("hour_short") : t("server_default")}</button>)}</div></details>{hours === "custom" && <input type="number" aria-label={t("duration_hours")} min="1" max={Math.floor(max / 3600)} step="1" required value={customHours} onChange={e => setCustomHours(e.target.value)} />}</div>
+      <div className="grant-duration-field">
+        <label htmlFor={`grant-duration-${port}`}>{t("duration")}</label>
+        <div className="grant-duration-controls">
+          <select id={`grant-duration-${port}`} value={hours} onChange={e => setHours(e.target.value)}>
+            {[1, 3, 24, 168].filter(h => h * 3600 <= max || max === 0).map(h => <option key={h} value={String(h)}>{h === 168 ? t("one_week") : h + " " + t("hour_short")}</option>)}
+            <option value="custom">{t("custom_duration")}</option>
+          </select>
+          {hours === "custom" && <input type="number" inputMode="numeric" aria-label={t("duration_hours")} placeholder={t("duration_hours")} min="1" max={Math.floor(max / 3600)} step="1" required value={customHours} onChange={e => setCustomHours(e.target.value)} />}
+        </div>
+      </div>
       <label>{t("comment")}<input maxLength={256} value={comment} onChange={e => setComment(e.target.value)} /></label>
       <button disabled={busy || max === 0}>{t("open_access")}</button>
     </form>
