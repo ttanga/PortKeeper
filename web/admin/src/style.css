@@ -207,3 +207,22 @@ input[type=checkbox] { width: 17px; height: 17px; accent-color: #3b82f6; flex-sh
 .update-progress .loader { display: inline-block; border: 2px solid #30425c; border-top-color: #60a5fa; border-radius: 50%; animation: pk-spin .8s linear infinite; }
 @keyframes pk-spin { to { transform: rotate(360deg); } }
 @media(max-width:700px) { .server-metrics { grid-template-columns: 1fr; } .top-actions { flex-wrap: wrap; justify-content: flex-end; } .language-selector { min-width: 0; } }
+
+/* Unified compact actions and expanded rule editor. */
+.login-language { display:flex; justify-content:flex-end; align-items:center; }
+.language-selector { width:88px; min-width:88px; max-width:88px; padding:6px 25px 6px 9px; font-size:13px; }
+.guid-field { position:relative; min-width:0; width:100%; }
+.access-table .guid-field .guid-input { width:100%; min-width:0; padding-right:34px; }
+.guid-field .guid-refresh { position:absolute; right:3px; top:50%; transform:translateY(-50%); width:28px; min-height:28px; height:28px; padding:0; font-size:19px; line-height:1; border:0; background:transparent; }
+.guid-field .guid-refresh:hover { background:#263852; }
+button.compact, .table-actions button { box-sizing:border-box; min-height:34px; padding:7px 10px; font-size:12px; line-height:18px; }
+.table-actions .more-rule { min-width:34px; font-size:20px; padding-inline:7px; }
+.rule-detail-fields { display:grid; grid-template-columns:1fr 1fr; gap:18px; margin:12px 0 18px; }
+.rule-detail-fields label { display:flex; flex-direction:column; gap:7px; min-width:0; }
+.rule-detail-fields input,.rule-detail-fields textarea { width:100%; min-width:0; }
+.rule-details > .table-actions { margin-top:16px; }
+.audit-filters { margin-bottom:18px; }
+.device-actions button { margin:3px 8px 3px 0; }
+.port-permissions fieldset > button { margin:8px 8px 0 0; }
+@media(min-width:701px) { .access-table th:nth-child(1), .access-table td.service-cell { width:19%; } .access-table th:nth-child(2) { width:24%; } .access-table th:nth-child(4), .access-table td:nth-child(4) { width:85px; } }
+@media(max-width:700px) { .rule-detail-fields { grid-template-columns:1fr; } .guid-field { grid-column:2; } }
