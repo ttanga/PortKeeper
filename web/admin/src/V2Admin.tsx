@@ -155,6 +155,7 @@ export function AutomationAdmin({ api, rules, origin, initialPort }: { api: API;
         setCredentialPort(result.client.ports[0] ?? "");
       }
       await load(result.client.id);
+      if (action === "revoke" || action === "save") setEditing(false);
     } catch (e) {
       setError(String(e));
     } finally {
@@ -167,14 +168,15 @@ export function AutomationAdmin({ api, rules, origin, initialPort }: { api: API;
   }
 
   const url = credentialPort && origin.startsWith("https://") ? origin.replace(/\/+$/, "") + "/api/v2/automation/grant/" + credentialPort : "";
-  const curlConfig = issued && url ? `digest\nrequest = "POST"\nuser = "${issued.id}:${issued.secret}"\nurl = "${url}"\n` : "";
+  const credentials = issued ? `digest\nrequest = "POST"\nuser = "${issued.id}:${issued.secret}"\n` : "";
+  const fullConfig = credentials + (issued && origin.startsWith("https://") ? unique.filter(p => issued.ports.includes(p.port_id!)).map(p => `url = "${origin.replace(/\/+$/, "")}/api/v2/automation/grant/${p.port_id}"\n`).join("") : "");
   const command = issued && url ? `curl --digest --request POST --user "${issued.id}:${issued.secret}" "${url}"` : "";
 
-  function download() {
-    const href = URL.createObjectURL(new Blob([curlConfig], { type: "text/plain" }));
+  function download(content: string, filename: string) {
+    const href = URL.createObjectURL(new Blob([content], { type: "text/plain" }));
     const anchor = document.createElement("a");
     anchor.href = href;
-    anchor.download = "portkeeper.curl";
+    anchor.download = filename;
     anchor.click();
     URL.revokeObjectURL(href);
   }
@@ -183,30 +185,31 @@ export function AutomationAdmin({ api, rules, origin, initialPort }: { api: API;
     <h2>{t("automation_clients")}</h2>
     {error && <p role="alert" className="error">{error}</p>}
     <div className="section-title"><p className="muted">{t("programmatic_access_to_selected_ports")}</p><button onClick={() => { selectClient(); setIssued(undefined); setEditing(true); }}>{t("add_client")}</button></div>
-    <div className="table-scroll"><table className="data-table"><thead><tr><th>{t("client")}</th><th>{t("ports")}</th><th>{t("last_request")}</th><th>{t("actions")}</th></tr></thead><tbody>{active.map(client => <tr key={client.id}><td>{client.name}</td><td>{unique.filter(p => client.ports.includes(p.port_id!)).map(p => p.port).join(", ") || "—"}</td><td>{client.last_activity ? formatDate(client.last_activity) : "—"}</td><td><button className="secondary compact" onClick={() => { selectClient(client); setIssued(undefined); setEditing(true); }}>{t("edit")}</button></td></tr>)}</tbody></table></div>
+    <div className="table-scroll"><table className="data-table"><thead><tr><th>{t("client")}</th><th>{t("ports")}</th><th>{t("last_request")}</th><th>{t("actions")}</th></tr></thead><tbody>{active.map(client => <tr key={client.id}><td>{client.name}</td><td>{unique.filter(p => client.ports.includes(p.port_id!)).map(p => p.port).join(", ") || "—"}</td><td>{client.last_activity ? formatDate(client.last_activity) : "—"}</td><td><button className={editing && clientID === client.id ? "compact active" : "secondary compact"} aria-pressed={editing && clientID === client.id} disabled={busy} onClick={() => { if (editing && clientID === client.id) { setEditing(false); return; } selectClient(client); setEditing(true); }}>{t("edit")}</button></td></tr>)}</tbody></table></div>
     {active.length === 0 && <p className="muted">{t("no_automation_clients")}</p>}
     {editing && <form className="editor-form" onSubmit={e => { e.preventDefault(); void mutate("save"); }}>
       <label>{t("name")}<input maxLength={120} required value={name} onChange={e => setName(e.target.value)} /></label>
       {active.find(c => c.id === clientID)?.last_activity && <p>{t("last_request")} {active.find(c => c.id === clientID)?.last_activity} · {active.find(c => c.id === clientID)?.last_ip}</p>}
-      <fieldset><legend>{t("allowed_ports")}</legend>
+      <fieldset className="allowed-port-picker"><legend>{t("allowed_ports")}</legend>
         <button type="button" className="secondary compact" onClick={() => setPorts(unique.map(p => p.port_id!))}>{t("select_all_ports")}</button>
-        {unique.map(rule => <label key={rule.port_id}><input type="checkbox" checked={ports.includes(rule.port_id!)} onChange={() => setPorts(toggle(ports, rule.port_id!))} /> {rule.service_name || rule.port} · TCP {rule.port}</label>)}
+        <div className="allowed-port-options">{unique.map(rule => <label key={rule.port_id}><input type="checkbox" checked={ports.includes(rule.port_id!)} onChange={() => setPorts(toggle(ports, rule.port_id!))} /> {rule.service_name || rule.port} · TCP {rule.port}</label>)}</div>
       </fieldset>
       <div className="table-actions">
-        <button disabled={busy || !registry}>{t("save_client")}</button>
+        <button className="compact" disabled={busy || !registry}>{t("save_client")}</button>
         {clientID && <><button type="button" className="secondary compact" disabled={busy} onClick={() => void mutate("rotate")}>{t("rotate_secret")}</button>
-        <button type="button" className="secondary compact" disabled={busy} onClick={() => void mutate("revoke")}>{t("revoke")}</button></>}
+        <button type="button" className="secondary compact" disabled={busy} onClick={() => void mutate("revoke")}>{t("remove_client")}</button></>}
+        <button type="button" className="secondary compact" disabled={busy} onClick={() => setEditing(false)}>{t("close")}</button>
       </div>
-      <button type="button" className="secondary compact" onClick={() => setEditing(false)}>{t("close")}</button>
     </form>}
-    {issued && <section>
+    {issued && <section className="credential-export">
       <h3>{t("save_this_secret_now")}</h3><p>{t("it_is_shown_once_protect_the_curl_config_like_a_password")}</p>
       <label>{t("secret")}<input readOnly value={issued.secret} /></label>
       <label>{t("port")}<select value={credentialPort} onChange={e => setCredentialPort(e.target.value)}>
         <option value="">{t("choose_a_permitted_port")}</option>{unique.filter(p => issued.ports.includes(p.port_id!)).map(p => <option value={p.port_id} key={p.port_id}>{p.service_name || p.port}</option>)}
       </select></label>
-      {command && <><label>{t("curl_command")}<textarea readOnly value={command} /></label><button className="secondary" onClick={download}>{t("download_curl_config")}</button></>}
-      <button className="secondary" onClick={() => setIssued(undefined)}>{t("hide_secret")}</button>
+      {command && <label>{t("curl_command")}<textarea readOnly value={command} /></label>}
+      <div className="table-actions"><button className="secondary compact" onClick={() => download(credentials, "portkeeper.curl")}>{t("download_credentials")}</button><button className="secondary compact" disabled={fullConfig === credentials} onClick={() => download(fullConfig, "portkeeper-all.curl")}>{t("download_full_config")}</button><button className="secondary compact" disabled={!url} onClick={() => download(credentials + 'url = "' + url + '"\n', "portkeeper-port.curl")}>{t("download_curl_config")}</button><button className="secondary compact" disabled={!url} onClick={() => void navigator.clipboard.writeText(url).catch(e => setError(String(e)))}>{t("copy_url")}</button></div>
+      <button className="secondary compact" onClick={() => setIssued(undefined)}>{t("hide_secret")}</button>
     </section>}
     <details className="port-permissions" open={Boolean(portID)}><summary>{t("permissions_by_port")}</summary>
     <label>{t("port")}<select value={portID} onChange={e => selectPort(e.target.value)}>
