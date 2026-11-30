@@ -106,7 +106,7 @@ func TestManualGrantLifecycleAndLegacyIsolation(t *testing.T) {
 	expectCode(t, s, tlsRequest("GET", "/fixture-alias-one?client_id=a&client_id=b", ""), 400)
 	expectCode(t, s, tlsRequest("GET", "/fixture-alias-two", ""), 200)
 	loaded, err := (StateStore{Path: cfg.StateFile}).Load()
-	if err != nil || len(loaded) != 3 {
+	if err != nil || len(loaded) != 4 {
 		t.Fatalf("persisted grants: %v %v", loaded, err)
 	}
 	restarted := NewServer(cfg, 24*time.Hour, noFirewall(), StateStore{Path: cfg.StateFile}, loaded)
