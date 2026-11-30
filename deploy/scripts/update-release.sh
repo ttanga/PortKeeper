@@ -126,15 +126,15 @@ if [[ ! -e "$incoming" && ! -L "$incoming" ]]; then
     updater_status failed 'An interrupted operation did not change the running release.'
   fi
   # Five-minute discovery shares the worker lock and never installs automatically.
-  now=$(date +%s)
-  last=0
-  if [[ -f "$job/last-check" ]]; then read -r last < "$job/last-check" || last=0; fi
-  [[ "$last" =~ ^[0-9]{1,12}$ ]] || last=0
   if [[ -z "$installed" ]]; then
     updater_status failed 'Cannot read the running version from the local health socket.'
     echo 'PortKeeper updater: local health socket unavailable; release check skipped.' >&2
     exit 1
   fi
+  now=$(date +%s)
+  last=0
+  if [[ -f "$job/last-check" ]]; then read -r last < "$job/last-check" || last=0; fi
+  [[ "$last" =~ ^[0-9]{1,12}$ ]] || last=0
   if (( now >= last && now - last < 300 )); then exit 0; fi
   intent=check
   updater_status checking 'Fetching and verifying the stable release manifest.'
