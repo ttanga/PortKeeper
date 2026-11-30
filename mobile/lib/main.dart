@@ -320,7 +320,8 @@ class _HomeState extends State<Home> {
   String? onboarding;
   bool loading = true;
   int tab = 0;
-  final notifiedUpdates = <String>{};
+  final dismissedUpdates = <String>{};
+  Map<ServerProfile, String> updateNotices = {};
   final serverStatuses = <String, Future<Json>>{};
   Timer? updateTimer;
   bool inspectingUpdates = false;
@@ -339,22 +340,16 @@ class _HomeState extends State<Home> {
           final update = info['update'];
           if (update is Map && update['phase'] == 'available' && update['available'] is String) {
             final version = update['available'] as String;
-            if (!notifiedUpdates.contains('${profile.alias}:$version')) available[profile] = version;
+            available[profile] = version;
           }
         } catch (_) { /* Offline servers do not block discovery. */ }
       }));
       if (!mounted) return;
-      if (available.isEmpty || ModalRoute.of(context)?.isCurrent != true) return;
-      for (final entry in available.entries) { notifiedUpdates.add('${entry.key.alias}:${entry.value}'); }
-      final chosen = await showDialog<ServerProfile>(context: context, builder: (context) => AlertDialog(
-        title: const Text('PortKeeper update available'),
-        content: Column(mainAxisSize: MainAxisSize.min, children: [for (final entry in available.entries) ListTile(title: Text(entry.key.label), subtitle: Text(entry.value), onTap: () => Navigator.pop(context, entry.key))]),
-        actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Later'))],
-      ));
-      if (mounted && chosen != null) {
-        await Navigator.push(context, MaterialPageRoute<void>(builder: (_) => ManagementPage(PortKeeperApi(chosen), 'update')));
-        if (mounted) { setState(() => serverStatuses[chosen.alias] = checkServerStatus(chosen)); }
-      }
+      setState(() => updateNotices = {
+        for (final entry in available.entries)
+          if (profiles.any((p) => p.alias == entry.key.alias))
+            entry.key: entry.value,
+      });
     } finally { inspectingUpdates = false; }
   }
 
@@ -510,6 +505,7 @@ class _HomeState extends State<Home> {
         setState(() {
           profiles = next;
           serverStatuses.remove(profile.alias);
+          updateNotices.removeWhere((p, _) => p.alias == profile.alias);
           if (selected == profile) selected = next.firstOrNull;
         });
       }
@@ -555,6 +551,28 @@ class _HomeState extends State<Home> {
       body: SafeArea(
         child: Column(
           children: [
+            for (final entry in updateNotices.entries)
+              if (!dismissedUpdates.contains('${entry.key.alias}:${entry.value}'))
+                MaterialBanner(
+                  leading: const Icon(Icons.system_update_alt, color: Colors.amber),
+                  content: Text('${entry.key.label}: update ${entry.value} available'),
+                  actions: [
+                    TextButton(
+                      onPressed: () async {
+                        await Navigator.push(context, MaterialPageRoute<void>(
+                          builder: (_) => ManagementPage(PortKeeperApi(entry.key), 'update'),
+                        ));
+                        if (mounted) await inspectUpdates();
+                      },
+                      child: const Text('View update'),
+                    ),
+                    IconButton(
+                      tooltip: 'Dismiss',
+                      onPressed: () => setState(() => dismissedUpdates.add('${entry.key.alias}:${entry.value}')),
+                      icon: const Icon(Icons.close),
+                    ),
+                  ],
+                ),
             if (error != null)
               MaterialBanner(
                 content: Text(error!),
