@@ -257,6 +257,7 @@ class _HomeState extends State<Home> {
   bool loading = true;
   int tab = 0;
   final notifiedUpdates = <String>{};
+  int serverStatusRevision = 0;
   Timer? updateTimer;
   bool inspectingUpdates = false;
 
@@ -282,7 +283,10 @@ class _HomeState extends State<Home> {
         content: Column(mainAxisSize: MainAxisSize.min, children: [for (final entry in available.entries) ListTile(title: Text(entry.key.label), subtitle: Text(entry.value), onTap: () => Navigator.pop(context, entry.key))]),
         actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Later'))],
       ));
-      if (mounted && chosen != null) await Navigator.push(context, MaterialPageRoute<void>(builder: (_) => ManagementPage(PortKeeperApi(chosen), 'update')));
+      if (mounted && chosen != null) {
+        await Navigator.push(context, MaterialPageRoute<void>(builder: (_) => ManagementPage(PortKeeperApi(chosen), 'update')));
+        if (mounted) setState(() => serverStatusRevision++);
+      }
     } finally { inspectingUpdates = false; }
   }
 
@@ -493,6 +497,7 @@ class _HomeState extends State<Home> {
                         for (final p in profiles)
                           ProfileTile(
                             key: ValueKey(p.alias),
+                            statusRevision: serverStatusRevision,
                             profile: p,
                             onOpen: onboarding != null
                                 ? null
@@ -552,10 +557,12 @@ class ProfileTile extends StatefulWidget {
   const ProfileTile({
     super.key,
     required this.profile,
+    required this.statusRevision,
     this.onOpen,
     this.onRemove,
   });
   final ServerProfile profile;
+  final int statusRevision;
   final VoidCallback? onOpen;
   final VoidCallback? onRemove;
 
@@ -566,6 +573,14 @@ class ProfileTile extends StatefulWidget {
 class _ProfileTileState extends State<ProfileTile> {
   late final api = PortKeeperApi(widget.profile);
   late Future<Json> status = checkStatus();
+
+  @override
+  void didUpdateWidget(covariant ProfileTile oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.statusRevision != widget.statusRevision) {
+      status = checkStatus();
+    }
+  }
 
   Future<Json> checkStatus() async {
     final info = await api.call('GET', 'info');
