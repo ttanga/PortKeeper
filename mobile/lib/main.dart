@@ -2079,9 +2079,10 @@ class _ManagementPageState extends State<ManagementPage> {
             Text(
               'Installed ${data['installed'] ?? 'unknown'}\nAvailable ${data['available'] ?? 'unknown'}',
             ),
-            if (data['phase'] case final String phase) Text('Status: $phase'),
-            if (data['message'] case final String message) Text(message),
-            if (data['notes'] case final String notes) Text(notes),
+            if (data['last_checked'] != null)
+              Text('Last checked: ${formatMobileDate(data['last_checked'])}'),
+            if (data['phase'] == 'failed' || data['phase'] == 'rolled_back')
+              Text(data['message'] as String? ?? 'Update failed', style: TextStyle(color: Theme.of(context).colorScheme.error)),
             OutlinedButton(
               onPressed: busy || updateBusy || data.isEmpty ? null : () => update(false),
               child: {'queued', 'checking'}.contains(data['phase']) || updating && !{'installing', 'recovering'}.contains(data['phase'])
@@ -2094,13 +2095,12 @@ class _ManagementPageState extends State<ManagementPage> {
                   : () => update(true),
               child: const Text('Install update'),
             ),
-            if (objects(data, 'history').isNotEmpty)
-              const Text('Recent updates'),
-            for (final entry in objects(data, 'history').reversed)
+            const Text('Installed updates (last 10)'),
+            for (final entry in objects(data, 'history').reversed.where((e) => e['phase'] == 'succeeded').take(10))
               ListTile(
-                title: Text('${entry['phase']} · ${entry['installed']}'),
+                title: Text('${entry['installed']}'),
                 subtitle: Text(
-                  '${formatMobileDate(entry['time'])}\n${entry['message'] ?? ''}',
+                  formatMobileDate(entry['time']),
                 ),
               ),
           ],
