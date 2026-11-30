@@ -521,7 +521,7 @@ class _HomeState extends State<Home> {
     return Scaffold(
       appBar: AppBar(
         title: Row(children: [
-          Container(width: 30, height: 30, decoration: BoxDecoration(color: const Color(0xff0b1220), borderRadius: BorderRadius.circular(7)), child: const Icon(Icons.shield, color: Color(0xff60a5fa), size: 23)),
+          const CustomPaint(size: Size(30, 30), painter: PortKeeperLogoPainter()),
           const SizedBox(width: 8),
           const Flexible(child: Text('PortKeeper', overflow: TextOverflow.ellipsis)),
         ]),
@@ -2220,4 +2220,42 @@ class _LegacyLinksPageState extends State<LegacyLinksPage> {
       ]),
     ),
   );
+}
+
+
+class PortKeeperLogoPainter extends CustomPainter {
+  const PortKeeperLogoPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.save();
+    canvas.scale(size.width / 64, size.height / 64);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(const Rect.fromLTWH(0, 0, 64, 64), const Radius.circular(14)),
+      Paint()..color = const Color(0xff0b1220),
+    );
+    final shield = Path()
+      ..moveTo(32, 7)..lineTo(52, 15)..lineTo(52, 31)
+      ..cubicTo(52, 45, 43.4, 53, 32, 58)
+      ..cubicTo(20.6, 53, 12, 45, 12, 31)
+      ..lineTo(12, 15)..close();
+    canvas.drawPath(shield, Paint()..shader = const LinearGradient(
+      begin: Alignment.topLeft, end: Alignment.bottomRight,
+      colors: [Color(0xff60a5fa), Color(0xff2563eb)],
+    ).createShader(const Rect.fromLTWH(12, 7, 40, 51)));
+    final inner = Path()
+      ..moveTo(32, 14)..lineTo(45, 19)..lineTo(45, 31)
+      ..cubicTo(45, 40.8, 40, 46.7, 32, 50.9)
+      ..cubicTo(24, 46.7, 19, 40.8, 19, 31)
+      ..lineTo(19, 19)..close();
+    canvas.drawPath(inner, Paint()..color = const Color(0xb810233d));
+    final keyhole = Paint()..color = const Color(0xfff8fafc);
+    canvas.drawCircle(const Offset(32, 29), 6.5, keyhole);
+    canvas.drawPath(Path()..moveTo(30, 32)..lineTo(34, 32)
+      ..lineTo(37.1, 44)..lineTo(26.9, 44)..close(), keyhole);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant PortKeeperLogoPainter oldDelegate) => false;
 }
