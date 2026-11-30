@@ -1,3 +1,4 @@
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:portkeeper_mobile/main.dart';
@@ -51,11 +52,11 @@ void main() {
     addTearDown(() => messenger.setMockMethodCallHandler(native, null));
     await tester.pumpWidget(const PortKeeperApp());
     await tester.pumpAndSettle();
-    expect(find.text('Enroll existing server'), findsOneWidget);
-    expect(find.text('Install on a new server'), findsOneWidget);
-    await tester.tap(find.text('Enroll existing server'));
+    expect(find.text('Add a server to begin.'), findsOneWidget);
+    expect(find.byTooltip('Add server'), findsOneWidget);
+    await tester.tap(find.byTooltip('Add server'));
     await tester.pumpAndSettle();
-    expect(find.text('Enroll an existing server'), findsOneWidget);
-    expect(find.text('Admin HTTPS origin'), findsOneWidget);
+    expect(find.text('SSH host'), findsOneWidget);
+    expect(find.text('PortKeeper HTTPS address'), findsOneWidget);
   });
 }
