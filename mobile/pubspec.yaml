@@ -12,6 +12,7 @@ dependencies:
   material_ui: 1.11.1
   crypto: 3.0.7
   dartssh2: 4.2.0
+  file_selector: ^1.0.3
 
 dev_dependencies:
   flutter_test:
