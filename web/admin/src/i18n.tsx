@@ -2,7 +2,7 @@ import { useSyncExternalStore } from "react";
 import en from "./locales/en";
 import ru from "./locales/ru";
 const languages: Record<string, {name: string; messages: Record<string,string>}> = { en: {name:"English",messages:en}, ru:{name:"Русский",messages:ru} };
-let language = localStorage.getItem("portkeeper.language") || navigator.language.split("-")[0];
+let language = localStorage.getItem("portkeeper.language") || "en";
 if (!languages[language]) language = "en";
 document.documentElement.lang = language;
 const listeners = new Set<() => void>();
