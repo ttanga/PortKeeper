@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent } from "react";
 export type Rule = {
   service_name?: string;
   guid: string;
+  legacy_enabled?: boolean;
   port: number;
   port_id?: string;
   path?: string;
