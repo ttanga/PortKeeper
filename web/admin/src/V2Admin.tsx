@@ -28,6 +28,7 @@ export function ManualGrants({ api, port, onChange }: { api: API; port: number; 
   const [max, setMax] = useState(0);
   const [ip, setIP] = useState("");
   const [hours, setHours] = useState("");
+  const [customHours, setCustomHours] = useState("24");
   const [comment, setComment] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -50,7 +51,7 @@ export function ManualGrants({ api, port, onChange }: { api: API; port: number; 
     setError("");
     setStatus("");
     try {
-      const body = action === "grant" ? { ip: target, ttl_seconds: hours ? Number(hours) * 3600 : 0, comment } : { ip: target };
+      const body = action === "grant" ? { ip: target, ttl_seconds: hours ? Math.round(Number(hours === "custom" ? customHours : hours) * 3600) : 0, comment } : action === "renew" ? { ip: target, ttl_seconds: 86400 } : { ip: target };
       const result = await (await api(path + (action === "renew" ? "/renew" : ""), json(action === "revoke" ? "DELETE" : "POST", body))).json() as Grant;
       setStatus(action === "revoke" ? t("temporary_revoked") : t("access_expires", {date: formatDate(result.expires_at)}));
       await load();
@@ -69,27 +70,25 @@ export function ManualGrants({ api, port, onChange }: { api: API; port: number; 
       setError(t("enter_one_ipv4_or_ipv6_address"));
       return;
     }
+    if (hours === "custom" && (!Number.isFinite(Number(customHours)) || Number(customHours) < 1 || Number(customHours) * 3600 > max)) { setError(t("invalid_duration")); return; }
     void change("grant", target);
   }
 
   return <div className="cidr-editor">
     <h3>{t("open_for_another_ip")}</h3>
     <p className="muted">{t("anyone_sharing_the_target_ip_can_use_the_port_revoking_removes_the_entire_temporary_port_and_ip_pair_permanent_cidrs_still_apply")}</p>
-    <form className="form-grid" onSubmit={submit}>
+    <form className="manual-grant-form" onSubmit={submit}>
       <label>{t("target_ip")}<input spellCheck={false} autoComplete="off" required maxLength={45} value={ip} onChange={e => setIP(e.target.value)} /></label>
-      <label>{t("duration")}<select value={hours} onChange={e => setHours(e.target.value)}><option value="">{t("server_default")}</option>{[1, 6, 24].filter(h => h * 3600 <= max).map(h => <option key={h} value={h}>{h} {t("hour_short")}</option>)}</select></label>
+      <div className="styled-port-picker"><label>{t("duration")}</label><details><summary>{hours === "custom" ? t("custom_duration") : hours ? hours + " " + t("hour_short") : t("server_default")}</summary><div className="styled-port-options">{["", ...[1,6,24,168,720,8760].filter(h => h * 3600 <= max).map(String), "custom"].map(h => <button type="button" className="secondary compact" key={h} aria-pressed={hours === h} onClick={e => {setHours(h); e.currentTarget.closest("details")?.removeAttribute("open");}}>{h === "custom" ? t("custom_duration") : h ? h + " " + t("hour_short") : t("server_default")}</button>)}</div></details>{hours === "custom" && <input type="number" aria-label={t("duration_hours")} min="1" max={Math.floor(max / 3600)} step="1" required value={customHours} onChange={e => setCustomHours(e.target.value)} />}</div>
       <label>{t("comment")}<input maxLength={256} value={comment} onChange={e => setComment(e.target.value)} /></label>
-      <div><button disabled={busy}>{t("open_access")}</button></div>
+      <button disabled={busy || max === 0}>{t("open_access")}</button>
     </form>
     {error && <p role="alert" className="error">{error}</p>}
     {status && <p role="status">{status}</p>}
     <h4>{t("active_temporary_access")}</h4>
     {entries.length === 0 && <p className="muted">{t("no_active_grants")}</p>}
-    <ul>{entries.map(entry => <li key={entry.ip}>
-      <code>{entry.ip}</code> · {formatDate(entry.expires_at)} {entry.comment}
-      <div className="table-actions"><button className="secondary compact" disabled={busy} onClick={() => void change("renew", entry.ip)}>{t("renew")}</button>
-      <button className="secondary compact danger-text" disabled={busy} onClick={() => void change("revoke", entry.ip)}>{t("revoke")}</button></div>
-    </li>)}</ul>
+    {entries.length > 0 && <div className="table-scroll"><table className="data-table temporary-grants"><thead><tr><th>IP</th><th>{t("expires_at")}</th><th>{t("comment")}</th><th>{t("actions")}</th></tr></thead><tbody>{entries.map(entry => <tr key={entry.ip}><td>{entry.ip}</td><td>{formatDate(entry.expires_at)}</td><td>{entry.comment || "—"}</td><td><div className="table-actions"><button className="secondary compact" disabled={busy} onClick={() => void change("renew", entry.ip)}>{t("renew_for_24_hours")}</button><button className="secondary compact danger-text" disabled={busy} onClick={() => void change("revoke", entry.ip)}>{t("revoke")}</button></div></td></tr>)}</tbody></table></div>}
+
   </div>;
 }
 
