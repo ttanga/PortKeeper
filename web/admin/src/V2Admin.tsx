@@ -1,4 +1,4 @@
-import { t, useLanguage } from "./i18n";
+import { t, formatDate, phaseLabel, useLanguage } from "./i18n";
 import { useEffect, useState, type FormEvent } from "react";
 
 export type Rule = {
@@ -45,15 +45,14 @@ export function ManualGrants({ api, port, onChange }: { api: API; port: number; 
   }, [port]);
 
   async function change(action: "grant" | "renew" | "revoke", target: string) {
-    const operation = { grant: "Open access for", renew: "Renew access for", revoke: "Revoke all temporary access for" }[action];
-    if (!window.confirm(`${operation} ${target} on TCP port ${port}?`)) return;
+    if (!window.confirm(t("confirm_grant", {operation: t(action), ip: target, port}))) return;
     setBusy(true);
     setError("");
     setStatus("");
     try {
       const body = action === "grant" ? { ip: target, ttl_seconds: hours ? Number(hours) * 3600 : 0, comment } : { ip: target };
       const result = await (await api(path + (action === "renew" ? "/renew" : ""), json(action === "revoke" ? "DELETE" : "POST", body))).json() as Grant;
-      setStatus(action === "revoke" ? "Temporary access revoked." : `Access expires ${new Date(result.expires_at).toLocaleString()}.`);
+      setStatus(action === "revoke" ? t("temporary_revoked") : t("access_expires", {date: formatDate(result.expires_at)}));
       await load();
       onChange();
     } catch (e) {
@@ -78,7 +77,7 @@ export function ManualGrants({ api, port, onChange }: { api: API; port: number; 
     <p className="muted">{t("anyone_sharing_the_target_ip_can_use_the_port_revoking_removes_the_entire_temporary_port_and_ip_pair_permanent_cidrs_still_apply")}</p>
     <form className="form-grid" onSubmit={submit}>
       <label>{t("target_ip")}<input spellCheck={false} autoComplete="off" required maxLength={45} value={ip} onChange={e => setIP(e.target.value)} /></label>
-      <label>{t("duration")}<select value={hours} onChange={e => setHours(e.target.value)}><option value="">{t("server_default")}</option>{[1, 6, 24].filter(h => h * 3600 <= max).map(h => <option key={h} value={h}>{h} h</option>)}</select></label>
+      <label>{t("duration")}<select value={hours} onChange={e => setHours(e.target.value)}><option value="">{t("server_default")}</option>{[1, 6, 24].filter(h => h * 3600 <= max).map(h => <option key={h} value={h}>{h} {t("hour_short")}</option>)}</select></label>
       <label>{t("comment")}<input maxLength={256} value={comment} onChange={e => setComment(e.target.value)} /></label>
       <div><button disabled={busy}>{t("open_access")}</button></div>
     </form>
@@ -87,7 +86,7 @@ export function ManualGrants({ api, port, onChange }: { api: API; port: number; 
     <h4>{t("active_temporary_access")}</h4>
     {entries.length === 0 && <p className="muted">{t("no_active_grants")}</p>}
     <ul>{entries.map(entry => <li key={entry.ip}>
-      <code>{entry.ip}</code> · {new Date(entry.expires_at).toLocaleString()} {entry.comment}
+      <code>{entry.ip}</code> · {formatDate(entry.expires_at)} {entry.comment}
       <div className="table-actions"><button className="secondary compact" disabled={busy} onClick={() => void change("renew", entry.ip)}>{t("renew")}</button>
       <button className="secondary compact" disabled={busy} onClick={() => void change("revoke", entry.ip)}>{t("revoke")}</button></div>
     </li>)}</ul>
@@ -184,7 +183,7 @@ export function AutomationAdmin({ api, rules, origin, initialPort }: { api: API;
     <h2>{t("automation_clients")}</h2>
     {error && <p role="alert" className="error">{error}</p>}
     <div className="section-title"><p className="muted">{t("programmatic_access_to_selected_ports")}</p><button onClick={() => { selectClient(); setIssued(undefined); setEditing(true); }}>{t("add_client")}</button></div>
-    <div className="table-scroll"><table className="data-table"><thead><tr><th>{t("client")}</th><th>{t("ports")}</th><th>{t("last_request")}</th><th>{t("actions")}</th></tr></thead><tbody>{active.map(client => <tr key={client.id}><td>{client.name}</td><td>{unique.filter(p => client.ports.includes(p.port_id!)).map(p => p.port).join(", ") || "—"}</td><td>{client.last_activity || "—"}</td><td><button className="secondary compact" onClick={() => { selectClient(client); setIssued(undefined); setEditing(true); }}>{t("edit")}</button></td></tr>)}</tbody></table></div>
+    <div className="table-scroll"><table className="data-table"><thead><tr><th>{t("client")}</th><th>{t("ports")}</th><th>{t("last_request")}</th><th>{t("actions")}</th></tr></thead><tbody>{active.map(client => <tr key={client.id}><td>{client.name}</td><td>{unique.filter(p => client.ports.includes(p.port_id!)).map(p => p.port).join(", ") || "—"}</td><td>{client.last_activity ? formatDate(client.last_activity) : "—"}</td><td><button className="secondary compact" onClick={() => { selectClient(client); setIssued(undefined); setEditing(true); }}>{t("edit")}</button></td></tr>)}</tbody></table></div>
     {active.length === 0 && <p className="muted">{t("no_automation_clients")}</p>}
     {editing && <form className="editor-form" onSubmit={e => { e.preventDefault(); void mutate("save"); }}>
       <label>{t("name")}<input maxLength={120} required value={name} onChange={e => setName(e.target.value)} /></label>
@@ -243,11 +242,11 @@ export function AuditAdmin({ api }: { api: API }) {
   return <section className="panel">
     <h2>{t("access_log")}</h2>
     <form className="form-grid" onSubmit={e => { e.preventDefault(); void search(); }}>
-      {(Object.keys(filters) as (keyof typeof filters)[]).map(key => <label key={key}>{key}<input value={filters[key]} onChange={e => setFilters({ ...filters, [key]: e.target.value })} /></label>)}
+      {(Object.keys(filters) as (keyof typeof filters)[]).map(key => <label key={key}>{t(key)}<input value={filters[key]} onChange={e => setFilters({ ...filters, [key]: e.target.value })} /></label>)}
       <div><button>{t("filter")}</button></div>
     </form>
     {error && <p role="alert" className="error">{error}</p>}
-    <div className="table-scroll"><table className="data-table"><thead><tr><th>{t("time")}</th><th>{t("method")}</th><th>{t("client")}</th><th>{t("source_ip")}</th><th>{t("target_ip_address")}</th><th>TCP</th><th>{t("result")}</th></tr></thead><tbody>{events.map((event, i) => <tr key={i}><td>{new Date(event.time).toLocaleString()}</td><td>{event.method}</td><td>{event.actor || "—"}{event.actor && !event.verified ? t("unverified") : ""}</td><td>{event.source_ip}</td><td>{event.target_ip}</td><td>{event.port || "—"}</td><td>{event.result} {event.reason}</td></tr>)}</tbody></table></div>
+    <div className="table-scroll"><table className="data-table"><thead><tr><th>{t("time")}</th><th>{t("method")}</th><th>{t("client")}</th><th>{t("source_ip")}</th><th>{t("target_ip_address")}</th><th>TCP</th><th>{t("result")}</th></tr></thead><tbody>{events.map((event, i) => <tr key={i}><td>{formatDate(event.time)}</td><td>{event.method}</td><td>{event.actor || "—"}{event.actor && !event.verified ? t("unverified") : ""}</td><td>{event.source_ip}</td><td>{event.target_ip}</td><td>{event.port || "—"}</td><td>{event.result} {event.reason}</td></tr>)}</tbody></table></div>
     {before && <button className="secondary" onClick={() => void search(before)}>{t("older_events")}</button>}
   </section>;
 }
@@ -291,7 +290,7 @@ export function ServerAdmin({ api }: { api: API }) {
 
   const [updateAction, setUpdateAction] = useState("");
   async function requestUpdate(install: boolean) {
-    if (install && !window.confirm(`Install verified update ${update?.available}? The server can temporarily disconnect.`)) return;
+    if (install && !window.confirm(t("confirm_update", {version: update?.available ?? ""}))) return;
     setUpdateAction(install ? t("installing_update") : t("checking_for_updates"));
     try {
     await api(v2 + "/update/" + (install ? "start" : "check"), { method: "POST" });
@@ -320,7 +319,7 @@ export function ServerAdmin({ api }: { api: API }) {
     <button className="secondary compact" disabled={busy} onClick={() => void run(refresh)}>{t("refresh")}</button>
     {devices.length === 0 && <p className="muted">{t("no_enrolled_devices")}</p>}
     <ul>{devices.map(device => <li key={device.id}>
-      {device.name} · {device.id} · {new Date(device.created_at).toLocaleString()} {device.revoked ? "· Revoked" :
+      {device.name} · {device.id} · {formatDate(device.created_at)} {device.revoked ? "· " + t("revoked") :
         <button className="secondary compact" disabled={busy} onClick={() => {
           if (window.confirm(t("revoke_this_device_s_signed_api_access"))) void run(async () => {
             await api(v2 + "/devices/" + device.id, { method: "DELETE" });
@@ -330,14 +329,14 @@ export function ServerAdmin({ api }: { api: API }) {
     </li>)}</ul>
     {capabilities.includes("updater") && <section>
       <h3>{t("server_update")}</h3>
-      {update && <p>{t("installed")} {update.installed} · {update.phase}{update.available ? ` · Available ${update.available}` : ""}</p>}
+      {update && <p>{t("installed")} {update.installed} · {phaseLabel(update.phase)}{update.available ? ` · ${t("available")} ${update.available}` : ""}</p>}
       {update?.message && <p>{update.message}</p>}
       {updateAction && <div className="update-progress" role="status"><span className="loader" />{updateAction}</div>}
       <div className="table-actions">
         <button className="secondary compact" disabled={busy} onClick={() => void run(() => requestUpdate(false))}>{t("check_for_updates")}</button>
         <button disabled={busy || update?.phase !== "available"} onClick={() => void run(() => requestUpdate(true))}>{t("install_update")}</button>
       </div>
-      {history.length > 0 && <><h4>{t("update_history_last_10")}</h4><div className="table-scroll"><table className="data-table"><thead><tr><th>{t("version")}</th><th>{t("status")}</th><th>{t("message")}</th></tr></thead><tbody>{[...history].reverse().slice(0, 10).map((entry, i) => <tr key={i}><td>{entry.installed}</td><td>{entry.phase}</td><td>{entry.message}</td></tr>)}</tbody></table></div></>}
+      {history.length > 0 && <><h4>{t("update_history_last_10")}</h4><div className="table-scroll"><table className="data-table"><thead><tr><th>{t("version")}</th><th>{t("status")}</th><th>{t("message")}</th></tr></thead><tbody>{[...history].reverse().slice(0, 10).map((entry, i) => <tr key={i}><td>{entry.installed}</td><td>{phaseLabel(entry.phase)}</td><td>{entry.message}</td></tr>)}</tbody></table></div></>}
 
     </section>}
   </section>;
