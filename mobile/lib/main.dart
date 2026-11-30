@@ -1225,10 +1225,10 @@ class _ServerViewState extends State<ServerView> {
                         }
                       },
                       itemBuilder: (_) => [
-                        const PopupMenuItem(value: 'grants', child: Text('Temporary access')),
-                        const PopupMenuItem(value: 'open', child: Text('Open in browser')),
                         const PopupMenuItem(value: 'edit', child: Text('Edit')),
+                        const PopupMenuItem(value: 'open', child: Text('Open in browser')),
                         const PopupMenuItem(value: 'legacy', child: Text('Legacy links')),
+                        const PopupMenuItem(value: 'grants', child: Text('Temporary access')),
                         PopupMenuItem(value: 'delete', child: Text('Delete', style: TextStyle(color: Theme.of(context).colorScheme.error))),
                       ],
                     ),
