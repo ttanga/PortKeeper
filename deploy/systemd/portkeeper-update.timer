@@ -1,5 +1,5 @@
 [Unit]
-Description=Recover interrupted operations and check PortKeeper releases hourly
+Description=Recover interrupted operations and check PortKeeper releases periodically
 
 [Timer]
 OnBootSec=1min
