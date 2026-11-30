@@ -46,6 +46,7 @@ Uri resolveConfiguredAdminOrigin(
 const verifiedInstallCommand = r'''
 set -eu
 umask 077
+progress() { printf 'PK_PROGRESS:%s\n' "$1"; }
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"
@@ -68,14 +69,14 @@ download --max-filesize 8192 "$base/checksums.txt.sig" -o checksums.txt.sig
 openssl dgst -sha256 -verify trusted.pem -signature checksums.txt.sig checksums.txt
 grep -Fxq "# version $tag" checksums.txt
 state=$(systemctl show portkeeper.service -p LoadState --value)
-if test "$state" = loaded; then
+if test "$state" = loaded && systemctl is-active --quiet portkeeper; then
   installed=$(curl -q --unix-socket /run/portkeeper/health.sock --max-time 5 --noproxy '*' -fsS http://localhost/health)
   printf '%s\n' "$installed" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'
   if test "$(printf '%s\n' "$installed" "$tag" | sort -V | tail -1)" = "$installed" && test "$installed" != "$tag"; then
     echo "Installed PortKeeper $installed is newer than the latest published release $tag; refusing to downgrade." >&2
     exit 1
   fi
-elif test "$state" != not-found; then
+elif test "$state" != not-found && test "$state" != loaded; then
   exit 1
 fi
 hash=$(awk '$2 == "install.sh" {print $1}' checksums.txt)
@@ -303,11 +304,6 @@ Future<ServerProfile> enroll({
     }
     await command('command -v systemctl', 'systemd is required, but systemctl was not found.');
     await command('systemctl show -p SystemState', 'systemd is installed but not responding correctly.');
-    final installationState = await command(
-      'systemctl show portkeeper.service -p LoadState --value',
-      'Could not determine PortKeeper service state.',
-    );
-    final fresh = installationState == 'not-found';
     progress('Installing or updating PortKeeper and configuring HTTPS');
     final installOutput = await command(
       verifiedInstallCommandFor(origin),

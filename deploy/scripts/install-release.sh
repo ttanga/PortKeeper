@@ -3,7 +3,7 @@ set -euo pipefail
 umask 077
 [[ $EUID == 0 ]] || { echo "Run as root." >&2; exit 1; }
 release_tag='@RELEASE_TAG@'
-admin_host=''
+admin_host=$(hostname -f 2>/dev/null || true)
 admin_port='8083'
 while (($#)); do
   case "$1" in
@@ -103,8 +103,8 @@ hash=$(awk -v asset="$asset" '$2 == asset {print $1}' checksums.txt)
 [[ "$hash" =~ ^[0-9a-f]{64}$ ]]
 download "$base/$asset" --max-filesize 67108864 -o "$asset"
 printf '%s  %s\n' "$hash" "$asset" | sha256sum -c --strict -
-for file in portkeeper config.example.yaml portkeeper.service portkeeper-update portkeeper-update.service portkeeper-update.path portkeeper-update.timer; doprogress "Downloading and verifying the signed release"
-
+progress "Downloading and verifying the signed release"
+for file in portkeeper config.example.yaml portkeeper.service portkeeper-update portkeeper-update.service portkeeper-update.path portkeeper-update.timer; do
   tar -xOzf "$asset" "$file" > "$file"
   test -s "$file"
 done
@@ -121,9 +121,8 @@ install -d -o root -g root -m 0755 /etc/portkeeper /usr/local/libexec "$updater"
 install -d -o root -g root -m 0700 "$updater/work"
 install -d -o root -g portkeeper -m 0770 "$updater/requests"
 if [[ "$mode" == migrate ]]; then
-  target="$app/portkeeper"if [[ "$mode" == migrate ]]; then
+  target="$app/portkeeper"
   progress "Preparing existing installation and preserving persistent data"
-  
   was_running=0
   if systemctl is-active --quiet portkeeper; then was_running=1; fi
   source_config=$config
@@ -162,9 +161,8 @@ if [[ "$mode" == migrate ]]; then
     runuser -u portkeeper -- sh -c 'set -C; umask 027; cat > "$1"' portkeeper-config "$config" < migrated.yaml
   fi
 else
-  cat > initial.yaml <<'YAML'else
   progress "Preparing a fresh PortKeeper installation"
-  
+  cat > initial.yaml <<'YAML'
 version: 2
 listen_addr: "127.0.0.1:8082"
 default_ttl: "24h"

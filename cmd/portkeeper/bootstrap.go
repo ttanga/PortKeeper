@@ -28,7 +28,7 @@ const bootstrapTLS = "/etc/portkeeper/bootstrap-tls"
 
 func configureBootstrap(configPath string, cfg portkeeper.Config, host, listenPort string) error {
 	if os.Geteuid() != 0 || configPath != bootstrapConfig || cfg.Version != 2 || cfg.Admin.HTTPS ||
-		!cfg.Admin.Enabled ||  {
+		!cfg.Admin.Enabled {
 		return errors.New("bootstrap TLS requires a managed installation with HTTPS not yet configured")
 	}
 	ip := net.ParseIP(host)
