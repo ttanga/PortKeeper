@@ -18,7 +18,7 @@ type Grant = { ip: string; expires_at: string; comment?: string };
 type Client = { id: string; name: string; ports: string[]; revoked: boolean; last_activity?: string; last_ip?: string };
 type Clients = { revision: number; clients: Client[] };
 type Issued = { id: string; ports: string[]; secret: string };
-type Audit = { time: string; method: string; actor?: string; actor_name?: string; verified: boolean; port?: number; source_ip?: string; target_ip?: string; result: string; reason?: string };
+type Audit = { time: string; method: string; actor?: string; actor_name?: string; client_info?: string; verified: boolean; port?: number; source_ip?: string; target_ip?: string; result: string; reason?: string };
 
 const v2 = "/api/v2/browser";
 const json = (method: string, body: unknown): RequestInit => ({ method, body: JSON.stringify(body) });
