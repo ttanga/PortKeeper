@@ -92,10 +92,14 @@ func (c *adminController) infoV2(w http.ResponseWriter) {
 	if c.service.store.Path == managedStatePath && updaterAvailable(updateRoot) {
 		capabilities = append(capabilities, "updater")
 	}
-	writeAdminJSON(w, http.StatusOK, map[string]any{
+	result := map[string]any{
 		"server_id": registry.ServerID, "version": BuildVersion, "server_time": time.Now().UTC(),
 		"capabilities": capabilities,
-	})
+	}
+	if c.service.store.Path == managedStatePath {
+		if status, err := readUpdateStatus(updateRoot); err == nil { result["update"] = status }
+	}
+	writeAdminJSON(w, http.StatusOK, result)
 }
 
 func (c *adminController) devicesHTTP(w http.ResponseWriter, r *http.Request, path []string) {
