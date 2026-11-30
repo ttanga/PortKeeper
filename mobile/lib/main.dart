@@ -67,9 +67,9 @@ Future<List<String>?> ask(
   String title,
   List<Input> inputs, {
   String? message,
-}) => showDialog<List<String>>(
-  context: context,
-  builder: (_) => InputDialog(title, inputs, message),
+}) => Navigator.push<List<String>>(
+  context,
+  MaterialPageRoute(builder: (_) => InputDialog(title, inputs, message)),
 );
 
 class InputDialog extends StatefulWidget {
@@ -94,39 +94,43 @@ class _InputDialogState extends State<InputDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: Text(widget.title),
-    scrollable: true,
-    content: Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (widget.message != null)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: Text(widget.message!),
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: Text(widget.title)),
+    body: SafeArea(
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          if (widget.message != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 16),
+              child: Text(widget.message!),
+            ),
+          for (var i = 0; i < widget.inputs.length; i++)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 16),
+              child: TextField(
+                controller: controllers[i],
+                obscureText: widget.inputs[i].secret,
+                maxLines: widget.inputs[i].lines,
+                autocorrect: false,
+                enableSuggestions: false,
+                decoration: InputDecoration(
+                  labelText: widget.inputs[i].label,
+                  border: const OutlineInputBorder(),
+                ),
+              ),
+            ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, controllers.map((c) => c.text).toList()),
+            child: const Text('Save'),
           ),
-        for (var i = 0; i < widget.inputs.length; i++)
-          TextField(
-            controller: controllers[i],
-            obscureText: widget.inputs[i].secret,
-            maxLines: widget.inputs[i].lines,
-            autocorrect: false,
-            enableSuggestions: false,
-            decoration: InputDecoration(labelText: widget.inputs[i].label),
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
           ),
-      ],
+        ],
+      ),
     ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('Cancel'),
-      ),
-      FilledButton(
-        onPressed: () =>
-            Navigator.pop(context, controllers.map((c) => c.text).toList()),
-        child: const Text('Continue'),
-      ),
-    ],
   );
 }
 
@@ -824,15 +828,15 @@ class _ServerViewState extends State<ServerView> {
         if (rule == null) const Input('TCP port'),
         for (var i = 0; i < aliases.length; i++) ...[
           Input(
-            'Service name ${i + 1}',
+            aliases.length == 1 ? 'Service name' : 'Service name ${i + 1}',
             value: aliases[i]['service_name'] as String? ?? '',
           ),
           Input(
-            'Service path ${i + 1}',
+            aliases.length == 1 ? 'Service path' : 'Service path ${i + 1}',
             value: aliases[i]['path'] as String? ?? '/',
           ),
           Input(
-            'Permanent CIDRs ${i + 1}',
+            aliases.length == 1 ? 'Permanent CIDRs' : 'Permanent CIDRs ${i + 1}',
             value: ((aliases[i]['allowed_networks'] as List?) ?? []).join('\n'),
             lines: 3,
           ),
@@ -1028,11 +1032,11 @@ class _ServerViewState extends State<ServerView> {
         children: [
           SimpleDialogOption(
             onPressed: () => Navigator.pop(context, 'export'),
-            child: const Text('Export a portable copy'),
+            child: const Text('Export configuration to JSON'),
           ),
           SimpleDialogOption(
             onPressed: () => Navigator.pop(context, 'import'),
-            child: const Text('Import portable JSON'),
+            child: const Text('Import configuration from JSON'),
           ),
         ],
       ),
@@ -1165,20 +1169,16 @@ class _ServerViewState extends State<ServerView> {
               error!,
               style: TextStyle(color: Theme.of(context).colorScheme.error),
             ),
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: Text('My IP: ${access['ip'] ?? 'unavailable'}',
-              style: Theme.of(context).textTheme.bodySmall),
-          ),
+          if (!widget.advanced)
+            Row(children: [
+              Expanded(child: Text('My IP: ${access['ip'] ?? 'unavailable'}', style: Theme.of(context).textTheme.bodySmall)),
+              IconButton(tooltip: 'Add protected port', onPressed: busy ? null : () => editPort(), icon: const Icon(Icons.add)),
+            ]),
           if (widget.advanced)
             Wrap(
               spacing: 8,
               runSpacing: 8,
               children: [
-                OutlinedButton(
-                  onPressed: busy ? null : () => editPort(),
-                  child: const Text('Add port'),
-                ),
                 OutlinedButton(
                   onPressed: busy ? null : settings,
                   child: const Text('Settings'),
@@ -1186,14 +1186,6 @@ class _ServerViewState extends State<ServerView> {
                 OutlinedButton(
                   onPressed: busy ? null : transfer,
                   child: const Text('Configuration transfer'),
-                ),
-                OutlinedButton(
-                  onPressed: busy
-                      ? null
-                      : () => operation(() async {
-                          await api.call('POST', 'firewall');
-                        }),
-                  child: const Text('Apply firewall'),
                 ),
                 OutlinedButton(
                   onPressed: () => Navigator.push(
@@ -1238,11 +1230,12 @@ class _ServerViewState extends State<ServerView> {
                   ),
               ],
             ),
-          if (sorted.isEmpty && error == null)
+          if (!widget.advanced && sorted.isEmpty && error == null)
             const Padding(
               padding: EdgeInsets.all(16),
               child: Text('No protected ports configured.'),
             ),
+          if (!widget.advanced)
           for (final port in sorted)
             Card(
               margin: const EdgeInsets.only(bottom: 6),
@@ -1292,11 +1285,9 @@ class _ServerViewState extends State<ServerView> {
                         const PopupMenuItem(value: 'grants', child: Text('Open for another IP')),
                         const PopupMenuItem(value: 'open', child: Text('Open in browser')),
                         const PopupMenuItem(value: 'copy', child: Text('Copy URL')),
-                        const PopupMenuItem(value: 'edit', child: Text('Edit path and CIDRs')),
-                        if (widget.advanced) ...[
-                          const PopupMenuItem(value: 'legacy', child: Text('Legacy links')),
-                          const PopupMenuItem(value: 'delete', child: Text('Delete')),
-                        ],
+                        const PopupMenuItem(value: 'edit', child: Text('Edit')),
+                        const PopupMenuItem(value: 'legacy', child: Text('Legacy links')),
+                        const PopupMenuItem(value: 'delete', child: Text('Delete')),
                       ],
                     ),
                   ],
@@ -1648,19 +1639,13 @@ class _RegistryPageState extends State<RegistryPage> {
                 error!,
                 style: TextStyle(color: Theme.of(context).colorScheme.error),
               ),
-            SwitchListTile(
-              title: const Text('Edit permissions by port'),
-              value: byPort,
-              onChanged: busy
-                  ? null
-                  : (value) => setState(() {
-                      byPort = value;
-                      if (byPort) {
-                        pickPort(port);
-                      } else {
-                        pick(selected);
-                      }
-                    }),
+            SegmentedButton<bool>(
+              segments: const [ButtonSegment(value: false, label: Text('Clients')), ButtonSegment(value: true, label: Text('By port'))],
+              selected: {byPort},
+              onSelectionChanged: busy ? null : (values) => setState(() {
+                byPort = values.single;
+                if (byPort) { pickPort(port); } else { pick(selected); }
+              }),
             ),
             if (byPort)
               DropdownButton<String>(
