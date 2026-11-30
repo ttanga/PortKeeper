@@ -28,6 +28,7 @@ class MainActivity : FlutterActivity() {
                 try {
                     val settings = getSharedPreferences("profiles", MODE_PRIVATE)
                     when (call.method) {
+                        "deviceName" -> result.success(listOf(android.os.Build.MANUFACTURER, android.os.Build.MODEL).filter { it.isNotBlank() }.distinct().joinToString(" "))
                         "load" -> result.success(settings.getString("profiles", "[]"))
                         "save" -> result.success(settings.edit()
                             .putString("profiles", call.argument<String>("profiles")!!).commit())
