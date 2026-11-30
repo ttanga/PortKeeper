@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
+	"crypto/tls"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -372,9 +373,13 @@ func (c *adminController) configHandler(w http.ResponseWriter, r *http.Request) 
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		restartRequired := next.Admin.HTTPS != current.Admin.HTTPS ||
-			next.Admin.TLSCertFile != current.Admin.TLSCertFile ||
-			next.Admin.TLSKeyFile != current.Admin.TLSKeyFile
+		if next.Admin.HTTPS && (next.Admin.TLSCertFile != current.Admin.TLSCertFile || next.Admin.TLSKeyFile != current.Admin.TLSKeyFile || !current.Admin.HTTPS) {
+			if _, err := tls.LoadX509KeyPair(next.Admin.TLSCertFile, next.Admin.TLSKeyFile); err != nil {
+				http.Error(w, "TLS certificate/key cannot be loaded by PortKeeper", http.StatusBadRequest)
+				return
+			}
+		}
+		restartRequired := next.Admin.HTTPS != current.Admin.HTTPS
 		if err := c.persistConfig(next, ttl, next.Version == 2); err != nil {
 			http.Error(w, "configuration save or apply failed", http.StatusInternalServerError)
 			return
