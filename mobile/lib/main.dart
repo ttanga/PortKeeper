@@ -2190,9 +2190,11 @@ class _LegacyLinksPageState extends State<LegacyLinksPage> {
     if (!mounted) return;
     final url = origin.replace(pathSegments: [guid], query: 'client_id=').toString();
     await Clipboard.setData(ClipboardData(text: url));
-    if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('URL copied:\n$url'), duration: const Duration(seconds: 5)),
-    );
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('URL copied:\n$url'), duration: const Duration(seconds: 5)),
+      );
+    }
   }
 
   @override
