@@ -18,6 +18,7 @@ type AuditEvent struct {
 	Time      time.Time  `json:"time"`
 	Method    string     `json:"method"`
 	Actor     string     `json:"actor,omitempty"`
+	ActorName string     `json:"actor_name,omitempty"`
 	Verified  bool       `json:"verified"`
 	SourceIP  string     `json:"source_ip,omitempty"`
 	TargetIP  string     `json:"target_ip,omitempty"`
