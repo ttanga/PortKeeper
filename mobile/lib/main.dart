@@ -260,10 +260,11 @@ class _EnrollmentDialogState extends State<EnrollmentDialog> {
   );
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: Text(widget.previous == null ? 'Add server' : 'Re-enroll server'),
-    scrollable: true,
-    content: Column(
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: Text(widget.previous == null ? 'Add server' : 'Re-enroll server')),
+    body: SafeArea(child: ListView(
+      padding: const EdgeInsets.all(16),
+      children: [Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -318,8 +319,11 @@ class _EnrollmentDialogState extends State<EnrollmentDialog> {
           helper: 'HTTPS address of the PortKeeper admin API, not the SSH address.'),
         const SizedBox(height: 12),
       ],
-    ),
-    actions: [
+    )],
+    )),
+    bottomNavigationBar: SafeArea(child: Padding(
+      padding: const EdgeInsets.all(16),
+      child: Row(mainAxisAlignment: MainAxisAlignment.end, children: [
       TextButton(
         onPressed: () => Navigator.pop(context),
         child: const Text('Cancel'),
@@ -328,7 +332,7 @@ class _EnrollmentDialogState extends State<EnrollmentDialog> {
         onPressed: pickingKey ? null : () => Navigator.pop(context, fields.map((c) => c.text).toList()),
         child: const Text('Continue'),
       ),
-    ],
+    ]))),
   );
 }
 
@@ -338,7 +342,7 @@ class Home extends StatefulWidget {
   State<Home> createState() => _HomeState();
 }
 
-class _HomeState extends State<Home> {
+class _HomeState extends State<Home> with WidgetsBindingObserver {
   List<ServerProfile> profiles = [];
   ServerProfile? selected;
   String? error;
@@ -350,9 +354,14 @@ class _HomeState extends State<Home> {
   final serverStatuses = <String, Future<Json>>{};
   Timer? updateTimer;
   bool inspectingUpdates = false;
+  bool refreshAfterInspection = false;
 
   Future<void> inspectUpdates() async {
-    if (!mounted || inspectingUpdates || onboarding != null || profiles.isEmpty) return;
+    if (!mounted || onboarding != null || profiles.isEmpty) return;
+    if (inspectingUpdates) {
+      refreshAfterInspection = true;
+      return;
+    }
     inspectingUpdates = true;
     try {
       final available = <ServerProfile, String>{};
@@ -375,15 +384,29 @@ class _HomeState extends State<Home> {
           if (profiles.any((p) => p.alias == entry.key.alias))
             entry.key: entry.value,
       });
-    } finally { inspectingUpdates = false; }
+    } finally {
+      inspectingUpdates = false;
+      if (refreshAfterInspection && mounted) {
+        refreshAfterInspection = false;
+        unawaited(inspectUpdates());
+      }
+    }
   }
 
   @override
-  void dispose() { updateTimer?.cancel(); super.dispose(); }
+  void dispose() { WidgetsBinding.instance.removeObserver(this); updateTimer?.cancel(); super.dispose(); }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(inspectUpdates());
+    }
+  }
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     unawaited(reload().then((_) => inspectUpdates()));
     updateTimer = Timer.periodic(const Duration(seconds: 30), (_) => unawaited(inspectUpdates()));
   }
@@ -405,9 +428,9 @@ class _HomeState extends State<Home> {
   }
 
   Future<void> add(bool install, {ServerProfile? previous}) async {
-    final values = await showDialog<List<String>>(
-      context: context,
-      builder: (_) => EnrollmentDialog(previous: previous),
+    final values = await Navigator.push<List<String>>(
+      context,
+      MaterialPageRoute(builder: (_) => EnrollmentDialog(previous: previous)),
     );
     if (values == null || !mounted) return;
     setState(() {
@@ -687,7 +710,14 @@ class _HomeState extends State<Home> {
 
 Future<Json> checkServerStatus(ServerProfile profile) async {
     final api = PortKeeperApi(profile);
-    final info = await api.call('GET', 'info');
+    Json info;
+    try {
+      info = await api.call('GET', 'info');
+    } catch (e) {
+      if (e is PortKeeperError && e.status == 401) rethrow;
+      await Future<void>.delayed(const Duration(seconds: 2));
+      info = await api.call('GET', 'info');
+    }
     if ((info['capabilities'] as List? ?? []).contains('updater')) {
       try {
         info['update'] = await api.call('GET', 'update/status');
