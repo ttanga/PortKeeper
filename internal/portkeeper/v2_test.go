@@ -94,10 +94,10 @@ func TestManualGrantLifecycleAndLegacyIsolation(t *testing.T) {
 		t.Fatalf("renew shortened expiry: %+v %v", after, err)
 	}
 	expectCode(t, handler, grant("POST", "", `{"ip":"2001:db8::abcd","ttl_seconds":60}`), 200)
-	expectCode(t, handler, grant("POST", "", `{"ip":"192.0.2.10","ttl_seconds":31536000}`), 200)
+	expectCode(t, handler, grant("POST", "", `{"ip":"192.0.2.10","ttl_seconds":1728000}`), 200)
 	for _, body := range []string{
 		`{"ip":"192.0.2.0/24"}`, `{"ip":"0.0.0.0"}`, `{"ip":"ff02::1"}`, `{"ip":"fe80::1%en0"}`,
-		`{"ip":"255.255.255.255"}`, `{"ip":"192.0.2.9","ttl_seconds":31536001}`,
+		`{"ip":"255.255.255.255"}`, `{"ip":"192.0.2.9","ttl_seconds":1728001}`,
 		`{"ip":"192.0.2.9","ttl_seconds":-1}`, `{"ip":"192.0.2.9","comment":"line\nfeed"}`,
 	} {
 		expectCode(t, handler, grant("POST", "", body), 400)
