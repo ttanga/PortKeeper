@@ -244,7 +244,7 @@ for _ in {1..20}; do
   sleep 1
 done
 (( healthy )) || { echo "PortKeeper failed its local health check after HTTPS setup." >&2; exit 1; }
-bootstrap_info=$("$app/portkeeper" -config "$config" -bootstrap-info")
+bootstrap_info=$("$app/portkeeper" -config "$config" -bootstrap-info)
 admin_listen_port=$(sed -nE 's/.*"listen_addr"[[:space:]]*:[[:space:]]*"[^"]*:([0-9]+)".*/\1/p' <<<"$bootstrap_info")
 [[ "$admin_listen_port" =~ ^[0-9]{1,5}$ ]] && ((10#$admin_listen_port >= 1 && 10#$admin_listen_port <= 65535 )) || {
   echo "Could not determine the configured HTTPS administration port." >&2
