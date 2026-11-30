@@ -23,6 +23,16 @@ type updateStatus struct {
 	Time      string `json:"time,omitempty"`
 }
 
+func readUpdateStatus(root string) (updateStatus, error) {
+	var status updateStatus
+	err := readPrivateJSON(filepath.Join(root, "status", "current.json"), &status)
+	if err == nil {
+		if _, err := os.Stat(filepath.Join(root, "requests", "request")); err == nil { status.Phase = "queued" }
+		status.Installed = BuildVersion
+	}
+	return status, err
+}
+
 func updaterAvailable(root string) bool {
 	var status updateStatus
 	return readPrivateJSON(filepath.Join(root, "status", "current.json"), &status) == nil
