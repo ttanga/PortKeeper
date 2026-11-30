@@ -897,15 +897,16 @@ class _ServerViewState extends State<ServerView> {
         if (rule == null) const Input('TCP port'),
         for (var i = 0; i < aliases.length; i++) ...[
           Input(
-            aliases.length == 1 ? 'Service name' : 'Service name ${i + 1}',
+            aliases.length == 1 ? 'Service name / alias' : 'Service name / alias ${i + 1}',
             value: aliases[i]['service_name'] as String? ?? '',
           ),
           Input(
-            aliases.length == 1 ? 'Service path' : 'Service path ${i + 1}',
+            aliases.length == 1 ? 'Service path (optional)' : 'Service path ${i + 1} (optional)',
             value: aliases[i]['path'] as String? ?? '/',
+            helper: 'Appended after the service port when you tap Open in browser. Example: /admin opens https://host:8080/admin. Leave empty for the root path.',
           ),
           Input(
-            aliases.length == 1 ? 'Permanent CIDRs' : 'Permanent CIDRs ${i + 1}',
+            aliases.length == 1 ? 'Permanent CIDRs (optional)' : 'Permanent CIDRs ${i + 1} (optional)',
             value: ((aliases[i]['allowed_networks'] as List?) ?? []).join('\n'),
             helper: 'One CIDR per line. Examples: 192.168.1.0/24 (network), 203.0.113.10/32 (single IPv4), 2001:db8::10/128 (single IPv6). Empty means no permanent access. Temporary access is separate.',
             lines: 3,
