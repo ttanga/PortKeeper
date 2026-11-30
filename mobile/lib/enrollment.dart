@@ -10,7 +10,6 @@ import 'portkeeper.dart';
 const verifiedInstallCommand = r'''
 set -eu
 umask 077
-test "$(systemctl show portkeeper.service -p LoadState --value)" = not-found
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"
@@ -32,6 +31,16 @@ download --max-filesize 32768 "$base/checksums.txt" -o checksums.txt
 download --max-filesize 8192 "$base/checksums.txt.sig" -o checksums.txt.sig
 openssl dgst -sha256 -verify trusted.pem -signature checksums.txt.sig checksums.txt
 grep -Fxq "# version $tag" checksums.txt
+state=$(systemctl show portkeeper.service -p LoadState --value)
+if test "$state" = loaded; then
+  installed=$(curl -q --unix-socket /run/portkeeper/health.sock --max-time 5 --noproxy '*' -fsS http://localhost/health)
+  printf '%s\n' "$installed" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'
+  if test "$(printf '%s\n' "$installed" "$tag" | sort -V | tail -1)" = "$installed"; then
+    exit 0
+  fi
+elif test "$state" != not-found; then
+  exit 1
+fi
 hash=$(awk '$2 == "install.sh" {print $1}' checksums.txt)
 printf '%s\n' "$hash" | grep -Eq '^[0-9a-f]{64}$'
 download --max-filesize 262144 "$base/install.sh" -o install.sh
@@ -215,8 +224,13 @@ Future<ServerProfile> enroll({
           'command -v ipset >/dev/null && command -v iptables >/dev/null && command -v ip6tables >/dev/null',
       'Use an authorized root SSH account on supported systemd Linux.',
     );
+    final installationState = await command(
+      'systemctl show portkeeper.service -p LoadState --value',
+      'Could not determine PortKeeper service state.',
+    );
+    final fresh = installationState == 'not-found';
     if (release.isNotEmpty) {
-      progress('Installing the verified release');
+      progress('Checking the signed release and installing or updating if needed');
       await command(
         verifiedInstallCommand,
         'Signed release verification or installation failed.',
@@ -244,7 +258,7 @@ fi
     );
     cli =
         '$base/portkeeper -config ${config == 'state' ? '/var/lib/portkeeper/config/config.yaml' : '$base/config.yaml'}';
-    if (release.isNotEmpty) {
+    if (fresh && release.isNotEmpty) {
       progress('Configuring the confirmed admin HTTPS listener');
       await command(
         '$cli -bootstrap-tls-host ${shellWord(origin.host)} -bootstrap-admin-port ${shellWord(origin.port.toString())} && '
