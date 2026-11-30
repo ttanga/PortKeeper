@@ -51,6 +51,8 @@ func normalizePortIdentity(cfg *Config) error {
 		}
 		// Migrate old disabled aliases without reactivating their credentials.
 		if rule.LegacyMode == "disabled" {
+			disabled := false
+			rule.LegacyEnabled = &disabled
 			rule.GUID = ""
 		}
 		rule.LegacyMode = ""
