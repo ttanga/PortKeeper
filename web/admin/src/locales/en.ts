@@ -203,6 +203,7 @@ export default {
   "tls_cert_path": "Certificate path (fullchain.pem)",
   "tls_key_path": "Private key path",
   "tls_shared_reload_help": "The public API and admin share one TLS pair. After saving, certificates reload automatically every 10 seconds. Files must be readable by the PortKeeper service. External Nginx certificates are configured separately.",
+  "one_week": "One week",
   "custom_duration": "Custom duration",
   "duration_hours": "Duration in hours",
   "invalid_duration": "Enter a duration from 1 hour to 365 days",
