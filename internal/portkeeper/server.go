@@ -40,7 +40,7 @@ func NewServer(cfg Config, ttl time.Duration, fw Firewall, store StateStore, ent
 	_ = normalizePortIdentity(&cfg)
 	guidPorts := make(map[string]uint16, len(cfg.Access))
 	for _, rule := range cfg.Access {
-		if rule.GUID != "" {
+		if rule.LegacyGUIDEnabled() {
 			guidPorts[rule.GUID] = rule.Port
 		}
 	}
@@ -94,7 +94,7 @@ func (s *Server) ApplyConfig(cfg Config, ttl time.Duration) error {
 	newPortsSet := make(map[uint16]struct{}, len(cfg.Access))
 	newGUIDPorts := make(map[string]uint16, len(cfg.Access))
 	for _, rule := range cfg.Access {
-		if rule.GUID != "" {
+		if rule.LegacyGUIDEnabled() {
 			newGUIDPorts[rule.GUID] = rule.Port
 		}
 		newPortsSet[rule.Port] = struct{}{}
