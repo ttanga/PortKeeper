@@ -260,8 +260,6 @@ button:disabled { cursor:not-allowed; }
 
 .manual-grant-form { display:grid; grid-template-columns:minmax(130px,1fr) minmax(140px,1fr) minmax(140px,1.4fr) auto; gap:10px; align-items:end; }
 .manual-grant-form > * { min-width:0; }
-.manual-grant-form .styled-port-picker { position:relative; }
-.manual-grant-form .styled-port-options { position:absolute; z-index:10; left:0; right:0; }
 .manual-grant-form > button { min-height:40px; white-space:nowrap; }
 .temporary-grants td { vertical-align:middle; }
 .temporary-grants .table-actions { gap:8px; }
@@ -273,3 +271,19 @@ button:disabled { cursor:not-allowed; }
 .tls-toggle { display:flex; align-items:center; gap:10px; margin:12px 0; }
 .credential-tabs { display:flex; flex-wrap:wrap; gap:8px; }
 .credential-tabs button[aria-selected="true"] { background:#2563eb; color:white; }
+
+/* Consistent grant form controls and numeric fields throughout the admin UI. */
+.manual-grant-form { grid-template-columns:minmax(130px,1fr) minmax(240px,1.5fr) minmax(140px,1.4fr) auto; }
+.manual-grant-form > label, .grant-duration-field > label { display:grid; gap:7px; margin:0; font-family:inherit; font-size:12px; font-weight:600; line-height:16px; color:#aab9ce; letter-spacing:normal; }
+.grant-duration-field { display:grid; gap:7px; min-width:0; }
+.grant-duration-controls { display:flex; gap:8px; min-width:0; align-items:center; }
+.grant-duration-controls select { flex:1 1 0; min-width:0; }
+.grant-duration-controls input { flex:0 1 100px; width:100px; min-width:70px; }
+.manual-grant-form input, .manual-grant-form select, .manual-grant-form > button { height:40px; min-height:40px; margin:0; font-family:inherit; font-size:13px; line-height:18px; }
+.manual-grant-form input { font-weight:400; padding:10px 12px; }
+.manual-grant-form select { font-weight:400; padding:10px 32px 10px 12px; }
+.manual-grant-form > button { padding:0 14px; }
+input[type="number"] { appearance:textfield; -moz-appearance:textfield; }
+input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-outer-spin-button { -webkit-appearance:none; margin:0; }
+@media(max-width:950px){ .manual-grant-form { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+@media(max-width:600px){ .manual-grant-form { grid-template-columns:1fr; } }
