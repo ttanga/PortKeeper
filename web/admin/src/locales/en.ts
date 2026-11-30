@@ -226,4 +226,8 @@ export default {
   "export_file_permissions": "Move the downloaded file to your home directory and restrict permissions before running:",
   "copy_usage": "Copy instructions",
   "copy": "Copy"
+  "access": "Access",
+  "overview": "Overview",
+  "legacy_guid": "Legacy GUID",
+  "legacy_guid_help": "GUIDs are legacy access secrets. Saving a rotated GUID invalidates its old link.",
 };
