@@ -231,4 +231,6 @@ export default {
   "legacy_guid": "Устаревшие GUID",
   "legacy_guid_help": "GUID — устаревший секрет доступа. После сохранения нового GUID старая ссылка перестанет работать.",
   "legacy_enabled": "Включён",
+  "show_guid": "Показать GUID",
+  "hide_guid": "Скрыть GUID",
 };
