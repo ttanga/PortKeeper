@@ -14,8 +14,31 @@ trust=/etc/portkeeper/release-trust.pem
   (( (8#$(stat -c %a "$trust") & 022) == 0 )) || {
   echo "Provision the trusted release public key at $trust first." >&2; exit 1;
 }
+# Install firewall tooling when absent; these are runtime requirements,
+# so a fresh server must not need manual preparation before enrollment.
+missing_firewall=()
+for program in ipset iptables ip6tables; do
+  command -v "$program" >/dev/null 2>&1 || missing_firewall+=("$program")
+done
+if (("${#missing_firewall[@]}" > 0)); then
+  echo "Installing missing firewall dependencies: ${missing_firewall[*]}"
+  if command -v apt-get >/dev/null 2>&1; then
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update
+    apt-get install -y ipset iptables
+  elif command -v dnf >/dev/null 2>&1; then
+    dnf install -y ipset iptables
+  elif command -v yum >/dev/null 2>&1; then
+    yum install -y ipset iptables
+  elif command -v zypper >/dev/null 2>&1; then
+    zypper --non-interactive install ipset iptables
+  else
+    echo "Cannot install firewall dependencies automatically: no supported package manager (apt-get, dnf, yum, zypper) was found." >&2
+    exit 1
+  fi
+fi
 for program in curl openssl sha256sum iptables ip6tables ipset flock systemctl runuser od tar; do
-  command -v "$program" >/dev/null || { echo "Install the missing Linux prerequisite $program first." >&2; exit 1; }
+  command -v "$program" >/dev/null 2>&1 || { echo "Required command '$program' is still missing after dependency installation." >&2; exit 1; }
 done
 app=/apps/golang/PortKeeper
 legacy=/app/golang/PortKeeper
