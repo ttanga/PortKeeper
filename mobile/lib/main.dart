@@ -205,6 +205,8 @@ class _EnrollmentDialogState extends State<EnrollmentDialog> {
         fields[i].text = initial[i];
       }
       useKey = fields[7].text.isNotEmpty;
+      openAdminPort = fields[9].text == 'true';
+      openAdminPortManuallyEdited = true;
     }
     final previous = widget.previous;
     if (previous != null && initial == null) {
@@ -220,8 +222,13 @@ class _EnrollmentDialogState extends State<EnrollmentDialog> {
           fields[1].text.trim() != suggestedAdminOrigin(host);
     }
     if (!httpsAddressManuallyEdited) _applySuggestedAddress();
+    if (initial == null) {
+      openAdminPort = _shouldOpenAdminPort(fields[1].text);
+    }
   }
   bool httpsAddressManuallyEdited = false;
+  bool openAdminPort = false;
+  bool openAdminPortManuallyEdited = false;
   bool useKey = false;
   bool showPassword = false;
   bool showKeyPassphrase = false;
@@ -237,6 +244,14 @@ class _EnrollmentDialogState extends State<EnrollmentDialog> {
     return 'https://$address';
   }
 
+  bool _shouldOpenAdminPort(String address) {
+    final uri = Uri.tryParse(normalizeHttpsAddress(address));
+    if (uri == null || !uri.hasAuthority) return false;
+    final host = uri.host.toLowerCase();
+    return host != 'localhost' && host != '127.0.0.1' &&
+        host != '::1' && host != '[::1]';
+  }
+
   void _applySuggestedAddress() {
     final host = fields[2].text.trim();
     if (host.isEmpty) return;
@@ -245,6 +260,9 @@ class _EnrollmentDialogState extends State<EnrollmentDialog> {
       text: suggestion,
       selection: TextSelection.collapsed(offset: suggestion.length),
     );
+    if (!openAdminPortManuallyEdited) {
+      openAdminPort = _shouldOpenAdminPort(suggestion);
+    }
   }
 
   Future<void> pickPrivateKey() async {
@@ -379,8 +397,26 @@ class _EnrollmentDialogState extends State<EnrollmentDialog> {
           hint: 'https://server.example.com:8083',
           keyboardType: TextInputType.url,
           onSubmitted: (value) => fields[1].text = normalizeHttpsAddress(value),
-          onChanged: (_) => httpsAddressManuallyEdited = true,
+          onChanged: (value) {
+            httpsAddressManuallyEdited = true;
+            if (!openAdminPortManuallyEdited) {
+              setState(() => openAdminPort = _shouldOpenAdminPort(value));
+            }
+          },
           helper: 'Suggested from SSH host; editable. https:// is added automatically if omitted.'),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          value: openAdminPort,
+          onChanged: (value) => setState(() {
+            openAdminPort = value;
+            openAdminPortManuallyEdited = true;
+          }),
+          title: const Text('Open HTTPS port in UFW'),
+          subtitle: const Text(
+            'Allow direct Internet access to this address and port. '
+            'Turn off when using Nginx or another reverse proxy.',
+          ),
+        ),
         Align(
           alignment: Alignment.centerRight,
           child: TextButton.icon(
@@ -409,7 +445,9 @@ class _EnrollmentDialogState extends State<EnrollmentDialog> {
       FilledButton(
         onPressed: pickingKey ? null : () {
           fields[1].text = normalizeHttpsAddress(fields[1].text);
-          Navigator.pop(context, fields.map((c) => c.text).toList());
+          final result = fields.map((c) => c.text).toList();
+          result[9] = openAdminPort.toString();
+          Navigator.pop(context, result);
         },
         child: const Text('Continue'),
       ),
@@ -565,6 +603,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         password: values[6],
         privateKey: values[7].trim(),
         passphrase: values[8],
+        openAdminPort: values[9] == 'true',
         release: install ? 'latest' : '',
         installerSHA256: '',
         progress: (value) {

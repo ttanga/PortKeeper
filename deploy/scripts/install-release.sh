@@ -5,10 +5,12 @@ umask 077
 release_tag='@RELEASE_TAG@'
 admin_host=$(hostname -f 2>/dev/null || true)
 admin_port='8083'
+open_admin_port=0
 while (($#)); do
   case "$1" in
     --admin-host) (($# >= 2)) || { echo "Missing value for --admin-host." >&2; exit 2; }; admin_host=$2; shift 2 ;;
     --admin-port) (($# >= 2)) || { echo "Missing value for --admin-port." >&2; exit 2; }; admin_port=$2; shift 2 ;;
+    --open-admin-port) open_admin_port=1; shift ;;
     *) echo "Unknown installer argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -250,7 +252,8 @@ admin_listen_port=$(sed -nE 's/.*"listen_addr"[[:space:]]*:[[:space:]]*"[^"]*:([
   echo "Could not determine the configured HTTPS administration port." >&2
   exit 1
 }
-if command -v ufw >/dev/null 2>&1; then
+if (( open_admin_port )); then
+  if command -v ufw >/dev/null 2>&1; then
   ufw_status=$(ufw status 2>&1) || { echo "Could not inspect UFW status: $ufw_status" >&2; exit 1; }
   if grep -q '^Status: active$' <<<"$ufw_status"; then
     progress "Opening HTTPS administration TCP port $admin_listen_port to the Internet in UFW"
@@ -266,6 +269,9 @@ if command -v ufw >/dev/null 2>&1; then
   fi
 else
   progress "UFW is not installed; leaving host firewall state unchanged"
+  fi
+else
+  progress "Public UFW rule not requested; leaving host firewall unchanged"
 fi
 printf 'PK_CLI:%s -config %s\n' "$app/portkeeper" "$config"
 printf 'PK_RESULT:%s\n' "$bootstrap_info"

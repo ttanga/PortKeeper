@@ -90,7 +90,7 @@ if test -e "$trust" || test -L "$trust"; then
 else
   install -o root -g root -m 0644 trusted.pem "$trust"
 fi
-bash install.sh --admin-host __ADMIN_HOST__ --admin-port __ADMIN_PORT__
+bash install.sh --admin-host __ADMIN_HOST__ --admin-port __ADMIN_PORT____OPEN_ADMIN_PORT__
 app=$(cat /etc/portkeeper/install-root)
 test -x "$app/portkeeper"
 test -r /var/lib/portkeeper/config/config.yaml
@@ -98,9 +98,11 @@ progress "PortKeeper binary and configuration are ready"
 ''';
 
 String shellWord(String value) => "'${value.replaceAll("'", "'\"'\"'")}'";
-String verifiedInstallCommandFor(Uri origin) => verifiedInstallCommand
-    .replaceAll('__ADMIN_HOST__', shellWord(origin.host))
-    .replaceAll('__ADMIN_PORT__', shellWord(origin.port.toString()));
+String verifiedInstallCommandFor(Uri origin, {required bool openAdminPort}) =>
+    verifiedInstallCommand
+        .replaceAll('__ADMIN_HOST__', shellWord(origin.host))
+        .replaceAll('__ADMIN_PORT__', shellWord(origin.port.toString()))
+        .replaceAll('__OPEN_ADMIN_PORT__', openAdminPort ? ' --open-admin-port' : '');
 
 Future<String> discoverSSHHostKey(String host, int port, String user) async {
   if (host.isEmpty || port < 1 || port > 65535 ||
@@ -179,6 +181,7 @@ Future<ServerProfile> enroll({
   required String password,
   required String privateKey,
   required String passphrase,
+  required bool openAdminPort,
   required String release,
   required String installerSHA256,
   required void Function(String) progress,
@@ -309,7 +312,7 @@ Future<ServerProfile> enroll({
     if (release.isNotEmpty) {
       progress('Installing or updating PortKeeper and configuring HTTPS');
       final installOutput = await command(
-        verifiedInstallCommandFor(origin),
+        verifiedInstallCommandFor(origin, openAdminPort: openAdminPort),
         'Signed installation or HTTPS setup failed.',
         timeout: const Duration(minutes: 15),
         onProgress: progress,

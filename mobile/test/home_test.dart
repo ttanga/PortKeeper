@@ -52,5 +52,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('SSH host'), findsOneWidget);
     expect(find.text('PortKeeper HTTPS address'), findsOneWidget);
+    expect(find.text('Open HTTPS port in UFW'), findsOneWidget);
   });
 }
