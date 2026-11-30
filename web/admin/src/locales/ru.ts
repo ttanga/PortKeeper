@@ -190,5 +190,7 @@ export default {
   "phase_installing": "Установка",
   "phase_idle": "Ожидание",
   "actor": "Клиент",
-  "grant": "Открыть доступ"
+  "grant": "Открыть доступ",
+  "device_name": "Название устройства",
+  "rename_device": "Переименовать"
 };
