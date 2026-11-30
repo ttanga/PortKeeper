@@ -67,6 +67,7 @@ export default function App() {
   const importInput = useRef<HTMLInputElement>(null);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [availableUpdate, setAvailableUpdate] = useState<string | null>(null);
 
   useEffect(() => {
     fetch("/api/session", { credentials: "same-origin" })
@@ -93,20 +94,17 @@ export default function App() {
   }, [authenticated]);
 
   useEffect(() => {
-    if (!authenticated) return;
+    if (!authenticated) { setAvailableUpdate(null); return; }
     let active = true;
     let pending = false;
-    const shown = new Set<string>();
+
     async function inspectUpdate() {
       if (pending) return;
       pending = true;
       try {
         const info = await (await api("/api/v2/browser/info")).json();
         const update = info.update;
-        if (active && update?.phase === "available" && update.available && !shown.has(update.available)) {
-          shown.add(update.available);
-          if (window.confirm(t("update_available_open", {version: update.available}))) setPage("server");
-        }
+        if (active) setAvailableUpdate(update?.phase === "available" && typeof update.available === "string" ? update.available : null);
       } catch { /* Status discovery must not block administration. */ }
       finally { pending = false; }
     }
@@ -284,6 +282,7 @@ export default function App() {
         <div className="brand"><span className="brand-icon">P</span><div><b>PortKeeper</b><small>{t("administration")}</small></div></div>
         <div className="top-actions"><span className="status"><i />{t("local_instance")}</span><LanguageSelector /><button className="secondary compact" onClick={logout}>{t("sign_out")}</button></div>
       </header>
+      {availableUpdate && <div className="update-banner" role="status"><span>{t("update_available_banner", {version: availableUpdate})}</span><button className="secondary compact" onClick={() => setPage("server")}>{t("server_update")}</button></div>}
       <main className="content">
         <nav className="page-nav" aria-label={t("sections")}>{([{id:"rules",label:"access",pages:["rules","automation","legacy"]},{id:"settings",label:"settings",pages:["settings","tls","transfer"]},{id:"server",label:"server",pages:["server","devices","history","audit"]}] as const).map(group => <button key={group.id} className={(group.pages as readonly string[]).includes(page) ? "active" : "secondary"} onClick={() => setPage(group.id)}>{t(group.label)}</button>)}</nav>
         <nav className="sub-nav">{(page === "rules" || page === "automation" || page === "legacy" ? [["rules","access_rules"],["automation","automation_clients"],["legacy","legacy_guid"]] : page === "settings" || page === "tls" || page === "transfer" ? [["settings","general_settings"],["tls","tls_certificates"],["transfer","export_and_import"]] : [["server","overview"],["devices","administrator_devices"],["history","update_history_last_10"],["audit","audit"]]).map(([id,label]) => <button key={id} className={page === id ? "active" : "secondary"} onClick={() => setPage(id as typeof page)}>{t(label)}</button>)}</nav>
