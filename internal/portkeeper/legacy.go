@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -51,7 +50,7 @@ func (s *Server) legacyGrant(w http.ResponseWriter, r *http.Request) {
 	}
 	params, err := url.ParseQuery(r.URL.RawQuery)
 	ids := params["client_id"]
-	if err != nil || len(ids) > 1 || (len(ids) == 1 && !safeID.MatchString(ids[0])) ||
+	if err != nil || len(ids) > 1 || (len(ids) == 1 && ids[0] != "" && !safeID.MatchString(ids[0])) ||
 		(len(params) != 0 && len(ids) == 0) || len(params) > 1 {
 		event.Reason = "invalid_query"
 		http.Error(w, "invalid query", http.StatusBadRequest)
@@ -64,23 +63,6 @@ func (s *Server) legacyGrant(w http.ResponseWriter, r *http.Request) {
 			event.Actor = id
 		}
 	}
-	for _, rule := range s.rules {
-		if rule.GUID != guid {
-			continue
-		}
-		if rule.LegacyMode == "disabled" {
-			event.Reason = "legacy_disabled"
-			http.NotFound(w, r)
-			return
-		}
-		if rule.LegacyMode == "required" && !slices.Contains(rule.LegacyClients, id) {
-			event.Reason = "legacy_client_required"
-			http.Error(w, "client ID required", http.StatusForbidden)
-			return
-		}
-		break
-	}
-
 	entry, err := s.grantLocked(port, ip, s.ttl, "", false)
 	if err != nil {
 		event.Reason = "grant_operation_failed"
