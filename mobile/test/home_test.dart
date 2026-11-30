@@ -32,6 +32,7 @@ void main() {
       'https://admin.example.net:9443',
     );
 
+    await tester.ensureVisible(find.text('Reset to SSH host + default port (8083)'));
     await tester.tap(find.text('Reset to SSH host + default port (8083)'));
     await tester.pump();
     expect(
