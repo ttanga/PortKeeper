@@ -142,4 +142,30 @@ fieldset { margin: 1rem 0; padding: 1rem; border: 1px solid currentColor; border
 fieldset label { display: flex; flex-direction: row; align-items: center; gap: .5rem }
 fieldset input[type="checkbox"] { width: auto }
 select { font: inherit; padding: .5rem; max-width: 100% }
-.page-nav, .table-actions { flex-wrap: wrap }
+.page-nav { flex-wrap: wrap }
+
+/* Access rules: bounded columns and non-overlapping action groups. */
+.content { max-width: 1440px; grid-template-columns: minmax(0, 1fr); }
+.content > .panel { min-width: 0; }
+.access-table .guid-cell { white-space: normal; min-width: 0; }
+.access-table .guid-warning { display: block; font-size: 11px; line-height: 1.35; margin: 5px 0; overflow-wrap: anywhere; }
+.access-table .guid-cell > button { font-size: 11px; padding: 5px 8px; }
+.access-table .actions-cell .table-actions { flex-wrap: wrap; justify-content: flex-start; gap: 6px; }
+.access-table .actions-cell .table-actions button { flex: 0 0 auto; max-width: 100%; white-space: normal; }
+.access-table .actions-cell .delete-rule { margin-left: 0; }
+.access-table .cidr-detail-row td { white-space: normal; }
+@media (min-width: 701px) {
+  .access-table { table-layout: fixed; min-width: 940px; }
+  .access-table th:nth-child(1), .access-table td.service-cell { width: 23%; min-width: 0; }
+  .access-table th:nth-child(2) { width: 23%; }
+  .access-table th:nth-child(3) { width: 94px; }
+  .access-table th:nth-child(4), .access-table td:nth-child(4) { width: 94px; }
+  .access-table th:nth-child(5) { width: auto; }
+  .access-table .guid-input { width: 100%; min-width: 0; }
+  .access-table .port-input { width: 100%; min-width: 0; }
+}
+@media (max-width: 700px) {
+  .access-table tbody > tr:not(.cidr-detail-row) > td.guid-cell { align-items: start; }
+  .guid-cell > .guid-warning, .guid-cell > button { grid-column: 2; }
+  .guid-cell > button { justify-self: start; }
+}
