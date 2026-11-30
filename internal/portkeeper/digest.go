@@ -127,6 +127,7 @@ func (s *Server) digestGrant(w http.ResponseWriter, r *http.Request) {
 	delete(s.digestNonces, parts["nonce"])
 	event.Verified = true
 	event.Actor = client.ID
+	event.ActorName = client.Name
 	if port == 0 || !slices.Contains(client.Ports, id) {
 		event.Reason = "port_not_permitted"
 		v2Error(w, http.StatusForbidden, event.Reason)
