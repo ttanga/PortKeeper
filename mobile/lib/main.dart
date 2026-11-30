@@ -183,7 +183,7 @@ class _InputDialogState extends State<InputDialog> {
 }
 
 class EnrollmentDialog extends StatefulWidget {
-  const EnrollmentDialog({super.key, this.previous});
+  const EnrollmentDialog({super.key, this.previous, this.initialValues, this.failure});
   final ServerProfile? previous;
 
   @override
@@ -197,8 +197,15 @@ class _EnrollmentDialogState extends State<EnrollmentDialog> {
   @override
   void initState() {
     super.initState();
+    final initial = widget.initialValues;
+    if (initial != null && initial.length == fields.length) {
+      for (var i = 0; i < fields.length; i++) {
+        fields[i].text = initial[i];
+      }
+      useKey = fields[7].text.isNotEmpty;
+    }
     final previous = widget.previous;
-    if (previous != null) {
+    if (previous != null && initial == null) {
       fields[0].text = previous.label;
       fields[1].text = previous.origin.toString();
       fields[2].text = previous.sshHost ?? previous.origin.host;
@@ -269,6 +276,11 @@ class _EnrollmentDialogState extends State<EnrollmentDialog> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (widget.failure != null)
+          MaterialBanner(
+            content: Text(widget.failure!),
+            actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close'))],
+          ),
         field(0, 'Server name', hint: 'My VPS'),
         field(2, 'SSH host', hint: 'server.example.com'),
         field(3, 'SSH port'),
@@ -531,7 +543,20 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         });
       }
     } catch (e) {
-      if (mounted) setState(() => error = displayError(e));
+      if (mounted) {
+        final retryValues = List<String>.from(values);
+        setState(() => error = null);
+        await Navigator.push<void>(
+          context,
+          MaterialPageRoute(
+            builder: (_) => EnrollmentDialog(
+              previous: previous,
+              initialValues: retryValues,
+              failure: displayError(e),
+            ),
+          ),
+        );
+      }
     } finally {
       for (var i = 6; i <= 8; i++) {
         values[i] = '';
