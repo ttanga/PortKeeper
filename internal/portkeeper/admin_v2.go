@@ -330,6 +330,13 @@ func (c *adminController) portsHTTP(w http.ResponseWriter, r *http.Request, path
 					return
 				}
 				rule.PortID = id
+				if rule.GUID == "" && rule.LegacyEnabled != nil && *rule.LegacyEnabled {
+					rule.GUID, err = randomID(24)
+					if err != nil {
+						v2Error(w, http.StatusInternalServerError, "random_unavailable")
+						return
+					}
+				}
 				next.Access = append(next.Access, rule)
 			}
 		}
