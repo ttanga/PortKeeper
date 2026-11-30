@@ -304,7 +304,9 @@ class _HomeState extends State<Home> {
           }
         } catch (_) { /* Offline servers do not block discovery. */ }
       }));
-      if (!mounted || available.isEmpty || ModalRoute.of(context)?.isCurrent != true) return;
+      if (!mounted) return;
+      setState(() => serverStatusRevision++);
+      if (available.isEmpty || ModalRoute.of(context)?.isCurrent != true) return;
       for (final entry in available.entries) { notifiedUpdates.add('${entry.key.alias}:${entry.value}'); }
       final chosen = await showDialog<ServerProfile>(context: context, builder: (context) => AlertDialog(
         title: const Text('PortKeeper update available'),
@@ -530,7 +532,13 @@ class _HomeState extends State<Home> {
               child: loading
                   ? const Center(child: CircularProgressIndicator())
                   : tab == 1 || profile == null
-                  ? ListView(
+                  ? RefreshIndicator(
+                    onRefresh: () async {
+                      setState(() => serverStatusRevision++);
+                      await inspectUpdates();
+                    },
+                    child: ListView(
+                      physics: const AlwaysScrollableScrollPhysics(),
                       padding: const EdgeInsets.all(16),
                       children: [
                         if (profiles.isEmpty)
@@ -566,11 +574,12 @@ class _HomeState extends State<Home> {
                                 : () => remove(p),
                           ),
                       ],
-                    )
+                    ),
+                  )
                   : ServerView(
                       key: ValueKey('${profile.alias}:$tab'),
                       profile: profile,
-                      advanced: tab == 2,
+                      advanced: false,
                       saveFavorites: () => saveProfiles(profiles),
                     ),
             ),
@@ -585,10 +594,6 @@ class _HomeState extends State<Home> {
           NavigationDestination(
             icon: Icon(Icons.dns_outlined),
             label: 'Servers',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.settings_outlined),
-            label: 'Admin',
           ),
         ],
       ),
@@ -660,10 +665,21 @@ class _ProfileTileState extends State<ProfileTile> {
           '${available == null ? '' : ' · Update $available available'}',
         ),
         onTap: denied ? widget.onReenroll : widget.onOpen,
+        leading: available == null ? null : Tooltip(
+          message: 'Update $available available',
+          child: const Icon(Icons.system_update_alt, color: Colors.amber),
+        ),
         trailing: PopupMenuButton<String>(
           enabled: widget.onRemove != null,
           onSelected: (action) {
             switch (action) {
+              case 'admin':
+                Navigator.push(context, MaterialPageRoute<void>(builder: (_) => Scaffold(
+                  appBar: AppBar(title: Text(widget.profile.label)),
+                  body: SafeArea(child: ServerView(profile: widget.profile, advanced: true, saveFavorites: () async {})),
+                ))).then((_) {
+                  if (mounted) setState(() => status = checkStatus());
+                });
               case 'update':
                 Navigator.push(
                   context,
@@ -682,6 +698,8 @@ class _ProfileTileState extends State<ProfileTile> {
             }
           },
           itemBuilder: (_) => [
+            if (!denied)
+              const PopupMenuItem(value: 'admin', child: Text('Administration')),
             if (updater)
               const PopupMenuItem(
                 value: 'update',
