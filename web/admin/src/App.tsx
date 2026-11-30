@@ -327,13 +327,13 @@ export default function App() {
           </section>}
           {page === "settings" && <section className="panel">
           <div className="section-title"><div><h2>{t("general_settings")}</h2><p className="muted">{t("api_settings_and_rate_limits")}</p></div></div>
-          <div className="form-grid">
-            <label>{t("api_listen_address")}<input value={config.listen_addr} disabled /></label>
-            <label className="wide">{t("public_api_url")}<input value={config.public_base_url || ""} placeholder="https://vpn.example.com:8787" onChange={(e) => setConfig({ ...config, public_base_url: e.target.value })} /><small className="muted">{t("public_api_address_with_protocol_and_port_without_a_trailing_slash_used_to_create_url_guid_links")}</small></label>
-            <label className="wide">{t("protected_network_interfaces")}<input value={(config.firewall?.protected_interfaces ?? []).join(",")} placeholder="eth0" onChange={e => setConfig({ ...config, firewall: { protected_interfaces: e.target.value === "" ? [] : e.target.value.split(",") } })} /><small className="muted">{t("comma_separated_interface_names_without_spaces_empty_means_all_interfaces_other_interfaces_are_controlled_by_the_system_firewall")}</small></label>
-            <label>{t("default_ttl")}<input value={config.default_ttl} onChange={(e) => setConfig({ ...config, default_ttl: e.target.value })} /></label>
-            <label>{t("rate_limit_requests")}<input type="number" min="1" value={config.rate_limit_requests} onChange={(e) => setConfig({ ...config, rate_limit_requests: Number(e.target.value) })} /></label>
-            <label>{t("rate_limit_window")}<input value={config.rate_limit_window} onChange={(e) => setConfig({ ...config, rate_limit_window: e.target.value })} /></label>
+          <div className="form-grid general-settings-grid">
+            <label><span>{t("api_listen_address")}</span><input value={config.listen_addr} disabled /></label>
+            <label><span>{t("public_api_url")}</span><input value={config.public_base_url || ""} placeholder="https://vpn.example.com:8787" onChange={(e) => setConfig({ ...config, public_base_url: e.target.value })} /><small className="muted">{t("public_api_address_with_protocol_and_port_without_a_trailing_slash_used_to_create_url_guid_links")}</small></label>
+            <label><span>{t("protected_network_interfaces")}</span><input value={(config.firewall?.protected_interfaces ?? []).join(",")} placeholder="eth0" onChange={e => setConfig({ ...config, firewall: { protected_interfaces: e.target.value === "" ? [] : e.target.value.split(",") } })} /><small className="muted">{t("comma_separated_interface_names_without_spaces_empty_means_all_interfaces_other_interfaces_are_controlled_by_the_system_firewall")}</small></label>
+            <label><span>{t("default_ttl")}</span><input value={config.default_ttl} onChange={(e) => setConfig({ ...config, default_ttl: e.target.value })} /></label>
+            <label><span>{t("rate_limit_requests")}</span><input type="number" min="1" value={config.rate_limit_requests} onChange={(e) => setConfig({ ...config, rate_limit_requests: Number(e.target.value) })} /></label>
+            <label><span>{t("rate_limit_window")}</span><input value={config.rate_limit_window} onChange={(e) => setConfig({ ...config, rate_limit_window: e.target.value })} /></label>
             <label className="wide">{t("trusted_proxies")}<textarea rows={3} spellCheck={false} placeholder={"127.0.0.1/32\n::1/128"} value={(config.trusted_proxies ?? []).join("\n")} onChange={e => setConfig({ ...config, trusted_proxies: e.target.value.split(/\r?\n/) })} /><small className="muted">{t("trusted_proxies_one_cidr_per_line_empty_ignores_x_real_ip_example_local_nginx_only_specify_proxies_you_control")}</small><small className="muted">{t("nginx_location_header")} <code style={{overflowWrap: "anywhere"}}>proxy_set_header X-Real-IP $remote_addr;</code></small></label>
             <label className="wide">{t("state_file")}<input value={config.state_file} disabled /></label>
           </div>
