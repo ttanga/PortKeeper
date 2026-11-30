@@ -966,95 +966,10 @@ class _ServerViewState extends State<ServerView> {
   }
 
   Future<void> legacy(Json rule, {bool copyOnly = false}) async {
-    final id = rule['port_id'];
-    final aliases = rules
-        .where((r) => r['port_id'] == id && (r['guid'] as String? ?? '').isNotEmpty)
-        .toList();
-    if (aliases.isEmpty) {
-      setState(
-        () => error = 'No GUID is configured for this port.',
-      );
-      return;
-    }
-    final picked = aliases.length == 1 ? aliases.single : await showDialog<Json>(
-      context: context,
-      builder: (context) => SimpleDialog(
-        title: const Text('Select a Legacy alias'),
-        children: [
-          for (var i = 0; i < aliases.length; i++)
-            SimpleDialogOption(
-              child: Text('Alias ${i + 1}'),
-              onPressed: () => Navigator.pop(context, aliases[i]),
-            ),
-        ],
-      ),
-    );
-    if (picked == null || !mounted) return;
-    final choice = copyOnly ? 'copy' : await showDialog<String>(
-      context: context,
-      builder: (context) => SimpleDialog(
-        title: const Text('Legacy URL'),
-        children: [
-          SimpleDialogOption(
-            onPressed: () => Navigator.pop(context, 'copy'),
-            child: const Text('Copy URL'),
-          ),
-          SimpleDialogOption(
-            onPressed: () => Navigator.pop(context, 'rotate'),
-            child: const Text('Rotate GUID'),
-          ),
-        ],
-      ),
-    );
-    if (!mounted) return;
-    if (choice == 'rotate') {
-      if (!await confirm(
-            context,
-            'Rotate GUID?',
-            'The current Legacy URL stops working. Existing grants can last until expiry.',
-          ) ||
-          !mounted) {
-        return;
-      }
-      await operation(() async {
-        await api.call(
-          'POST',
-          'ports/$id/rotate',
-          body: {
-            'revision': portData['revision'],
-            'rules': [
-              {'guid': picked['guid']},
-            ],
-          },
-        );
-      });
-    } else if (choice == 'copy') {
-      await operation(() async {
-        final origin = Uri.tryParse(
-          portData['public_base_url'] as String? ?? '',
-        );
-        if (origin == null ||
-            !origin.hasAuthority ||
-            !['http', 'https'].contains(origin.scheme)) {
-          throw const FormatException('Set a public API URL in Settings.');
-        }
-        if (origin.scheme == 'http') {
-          if (!mounted ||
-              !await confirm(
-                context,
-                'Copy a plaintext link?',
-                'HTTP exposes this Legacy credential in transit.',
-              )) {
-            return;
-          }
-        }
-        final url = origin.replace(
-          pathSegments: [picked['guid'] as String],
-          query: 'client_id=',
-        );
-        await Clipboard.setData(ClipboardData(text: url.toString()));
-      }, reload: false);
-    }
+    await Navigator.push(context, MaterialPageRoute<void>(
+      builder: (_) => LegacyLinksPage(api, rule['port_id'] as String, rule['port'] as int),
+    ));
+    if (mounted) await refresh();
   }
 
   Future<void> transfer(String action) async {
@@ -2133,6 +2048,101 @@ class _ManagementPageState extends State<ManagementPage> {
           ],
         ],
       ),
+    ),
+  );
+}
+
+class LegacyLinksPage extends StatefulWidget {
+  const LegacyLinksPage(this.api, this.id, this.port, {super.key});
+  final PortKeeperApi api;
+  final String id;
+  final int port;
+  @override
+  State<LegacyLinksPage> createState() => _LegacyLinksPageState();
+}
+
+class _LegacyLinksPageState extends State<LegacyLinksPage> {
+  Json data = {};
+  bool busy = false;
+  String? error;
+  final visible = <int>{};
+  List<Json> get aliases => objects(data, 'rules').where((r) => r['port_id'] == widget.id).toList();
+  @override
+  void initState() {
+    super.initState();
+    load();
+  }
+
+  Future<void> load() async {
+    try {
+      final next = await widget.api.call('GET', 'ports');
+      if (mounted) setState(() { data = next; error = null; });
+    } catch (e) {
+      if (mounted) setState(() => error = displayError(e));
+    }
+  }
+
+  Future<void> change(int index, {bool? enabled, bool rotate = false}) async {
+    if (busy) return;
+    final current = aliases;
+    if (rotate && !await confirm(context, 'Rotate GUID?', 'The old URL will stop working. Existing temporary grants remain valid until expiry.')) return;
+    if (!mounted) return;
+    setState(() { busy = true; error = null; });
+    try {
+      await widget.api.call(rotate ? 'POST' : 'PUT', 'ports/${widget.id}${rotate ? '/rotate' : ''}', body: {
+        'revision': data['revision'],
+        'rules': rotate ? [{'guid': current[index]['guid']}] : [
+          for (var i = 0; i < current.length; i++)
+            {...current[i], if (i == index) 'legacy_enabled': enabled},
+        ],
+      });
+      await load();
+    } catch (e) {
+      if (mounted) setState(() => error = displayError(e));
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> copy(String guid) async {
+    final origin = Uri.tryParse(data['public_base_url'] as String? ?? '');
+    if (origin == null || !origin.hasAuthority || !['http', 'https'].contains(origin.scheme)) {
+      setState(() => error = 'Set a public API URL in Settings.');
+      return;
+    }
+    if (origin.scheme == 'http' && !await confirm(context, 'Copy a plaintext link?', 'HTTP exposes this Legacy credential in transit.')) return;
+    if (!mounted) return;
+    await Clipboard.setData(ClipboardData(text: origin.replace(pathSegments: [guid], query: 'client_id=').toString()));
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('URL copied')));
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: Text('Legacy Links · TCP ${widget.port}')),
+    body: RefreshIndicator(
+      onRefresh: load,
+      child: ListView(physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.all(16), children: [
+        const Text('Disabled links cannot open access. Existing temporary grants remain valid until expiry. Changes are saved immediately.'),
+        if (busy) const LinearProgressIndicator(),
+        if (error != null) Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+        for (var i = 0; i < aliases.length; i++)
+          Builder(builder: (context) {
+            final rule = aliases[i];
+            final guid = rule['guid'] as String? ?? '';
+            final enabled = guid.isNotEmpty && rule['legacy_enabled'] != false;
+            return Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              SwitchListTile(contentPadding: EdgeInsets.zero, title: Text(rule['service_name'] as String? ?? 'Legacy link'), value: enabled, onChanged: busy ? null : (value) => change(i, enabled: value)),
+              Row(children: [
+                Expanded(child: SelectableText(guid.isEmpty ? 'Not generated' : visible.contains(i) ? guid : '••••••••••••••••')),
+                IconButton(tooltip: visible.contains(i) ? 'Hide GUID' : 'Show GUID', onPressed: guid.isEmpty ? null : () => setState(() { if (!visible.add(i)) { visible.remove(i); } }), icon: Icon(visible.contains(i) ? Icons.visibility_off : Icons.visibility)),
+              ]),
+              Wrap(spacing: 8, children: [
+                OutlinedButton.icon(onPressed: busy || !enabled ? null : () => copy(guid), icon: const Icon(Icons.copy), label: const Text('Copy URL')),
+                OutlinedButton.icon(onPressed: busy || guid.isEmpty ? null : () => change(i, rotate: true), icon: const Icon(Icons.refresh), label: const Text('Rotate GUID')),
+              ]),
+            ])));
+          }),
+      ]),
     ),
   );
 }
