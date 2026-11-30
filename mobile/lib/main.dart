@@ -1213,7 +1213,6 @@ class _ServerViewState extends State<ServerView> {
                           case 'grants': await showGrants(port);
                           case 'open': await operation(() => openService(port), reload: false);
                           case 'edit': await editPort(port);
-                          case 'copy': await legacy(port, copyOnly: true);
                           case 'legacy': await legacy(port);
                           case 'delete':
                             if (!await confirm(context, 'Delete protected port?',
@@ -1226,12 +1225,11 @@ class _ServerViewState extends State<ServerView> {
                         }
                       },
                       itemBuilder: (_) => [
-                        const PopupMenuItem(value: 'grants', child: Text('Open for another IP')),
+                        const PopupMenuItem(value: 'grants', child: Text('Temporary access')),
                         const PopupMenuItem(value: 'open', child: Text('Open in browser')),
-                        const PopupMenuItem(value: 'copy', child: Text('Copy URL')),
                         const PopupMenuItem(value: 'edit', child: Text('Edit')),
                         const PopupMenuItem(value: 'legacy', child: Text('Legacy links')),
-                        const PopupMenuItem(value: 'delete', child: Text('Delete')),
+                        PopupMenuItem(value: 'delete', child: Text('Delete', style: TextStyle(color: Theme.of(context).colorScheme.error))),
                       ],
                     ),
                   ],
