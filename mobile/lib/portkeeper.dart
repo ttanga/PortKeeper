@@ -183,22 +183,35 @@ class PortKeeperApi {
       throw const FormatException('Invalid endpoint.');
     }
     final pin = profile.certificate;
-    final pinnedDigest = pin == null
-        ? null
-        : sha256.convert(pemCertificateBytes(pin));
-    final context = pin == null
-        ? null
-        : (SecurityContext(withTrustedRoots: false)
-            ..setTrustedCertificatesBytes(utf8.encode(pin)));
-    final client = _client(context)..connectionTimeout = requestTimeout;
-    client.findProxy = (_) => 'DIRECT';
+    Digest? pinnedDigest;
+    HttpClient newClient(SecurityContext? context) {
+      final client = _client(context)..connectionTimeout = requestTimeout;
+      client.findProxy = (_) => 'DIRECT';
+      return client;
+    }
+    var client = newClient(null);
+    final challengeURI = profile.origin.replace(path: '/api/v2/admin/challenge');
     try {
-      final challenge = await _exchange(
-        client,
-        'GET',
-        profile.origin.replace(path: '/api/v2/admin/challenge'),
-        pinnedDigest: pinnedDigest,
-      );
+      Json challenge;
+      try {
+        challenge = await _exchange(client, 'GET', challengeURI);
+      } on HandshakeException {
+        if (pin == null) rethrow;
+        client.close(force: true);
+        pinnedDigest = sha256.convert(pemCertificateBytes(pin));
+        final context = SecurityContext(withTrustedRoots: false)
+          ..setTrustedCertificatesBytes(utf8.encode(pin));
+        client = newClient(context);
+        try {
+          challenge = await _exchange(
+            client, 'GET', challengeURI, pinnedDigest: pinnedDigest,
+          );
+        } on HandshakeException {
+          throw const FormatException(
+            'HTTPS certificate is not trusted. Verify the new certificate through SSH before reconnecting.',
+          );
+        }
+      }
       if (challenge['server_id'] != profile.serverID) {
         throw const FormatException('The server identity changed.');
       }
