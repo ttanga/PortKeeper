@@ -292,37 +292,32 @@ export function ServerAdmin({ api }: { api: API }) {
 
   useEffect(() => { void run(refresh); }, []);
 
-  const [updateAction, setUpdateAction] = useState("");
+  const [updateAction, setUpdateAction] = useState<"check" | "install" | "">("");
   const updateBusy = ["queued", "checking", "installing", "recovering"].includes(update?.phase ?? "");
+  const installing = updateAction === "install" || ["installing", "recovering"].includes(update?.phase ?? "");
+  const checking = !installing && (updateAction === "check" || ["queued", "checking"].includes(update?.phase ?? ""));
   useEffect(() => {
-    if (!capabilities.includes("updater") || busy) return;
+    if (!capabilities.includes("updater") || busy || updateAction) return;
     let active = true;
-    const timer = window.setInterval(async () => {
-      try { const status = await (await api(v2 + "/update/status")).json() as Update; if (active) setUpdate(status); } catch { /* Retry on next tick. */ }
-    }, 3000);
+    let pending = false;
+    const poll = async () => {
+      if (pending) return;
+      pending = true;
+      try {
+        const status = await (await api(v2 + "/update/status")).json() as Update;
+        if (active) setUpdate(status);
+      } catch { /* Retry on next tick. */ }
+      finally { pending = false; }
+    };
+    const timer = window.setInterval(() => void poll(), 3000);
     return () => { active = false; window.clearInterval(timer); };
-  }, [capabilities, busy]);
+  }, [capabilities, busy, updateAction]);
   async function requestUpdate(install: boolean) {
     if (install && !window.confirm(t("confirm_update", {version: update?.available ?? ""}))) return;
-    setUpdateAction(install ? t("installing_update") : t("checking_for_updates"));
+    setUpdateAction(install ? "install" : "check");
     try {
-    await api(v2 + "/update/" + (install ? "start" : "check"), { method: "POST" });
-    setUpdate(previous => previous && { ...previous, phase: "queued" });
-    for (let attempt = 0; attempt < 35; attempt++) {
-      await new Promise(resolve => window.setTimeout(resolve, 3000));
-      try {
-        const response = await api(v2 + "/update/status");
-        const status = await response.json() as Update;
-        setUpdate(status);
-        if (["available", "current", "succeeded", "failed", "rolled_back"].includes(status.phase)) {
-          await refresh();
-          return;
-        }
-      } catch {
-        // Restart briefly disconnects browser requests.
-      }
-    }
-    throw new Error(t("the_updater_is_still_running_or_the_server_disconnected_sign_in_again_if_needed_and_refresh_status"));
+      await api(v2 + "/update/" + (install ? "start" : "check"), { method: "POST" });
+      setUpdate(previous => previous && { ...previous, phase: "queued" });
     } finally { setUpdateAction(""); }
   }
 
@@ -331,11 +326,11 @@ export function ServerAdmin({ api }: { api: API }) {
     {error && <p role="alert" className="error">{error}</p>}
     {capabilities.includes("updater") && <section className="server-block">
       <h3>{t("server_update")}</h3>
-      {update && <div className="server-metrics"><div><small>{t("installed")}</small><strong>{update.installed}</strong></div><div><small>{t("available")}</small><strong>{update.available || "—"}</strong></div><div><small>{t("status")}</small><strong>{phaseLabel(update.phase)}</strong></div></div>}
+      {update && <div className="server-metrics"><div><small>{t("installed")}</small><strong>{update.installed}</strong></div><div><small>{t("available")}</small><strong>{update.available || "—"}</strong></div><div><small>{t("status")}</small><strong className={update.phase === "current" || (update.phase === "succeeded" && update.available === update.installed) ? "update-current" : update.phase === "available" ? "update-available" : ""}>{update.phase === "current" || (update.phase === "succeeded" && update.available === update.installed) ? t("server_up_to_date") : update.phase === "available" ? t("new_update_available") : phaseLabel(update.phase)}</strong></div></div>}
       {update?.message && <p>{update.message}</p>}
-      <div className="table-actions">
-        <button className="secondary compact" disabled={busy || updateBusy || !update} onClick={() => void run(() => requestUpdate(false))}>{(updateAction === t("checking_for_updates") || ["queued", "checking"].includes(update?.phase ?? "")) ? <><span className="loader" />{t("checking_for_updates")}</> : t("check_for_updates")}</button>
-        <button disabled={busy || update?.phase !== "available"} onClick={() => void run(() => requestUpdate(true))}>{t("install_update")}</button>
+      <div className="table-actions update-buttons">
+        <button className="secondary" disabled={busy || updateBusy || !!updateAction || !update} aria-busy={checking} onClick={() => void run(() => requestUpdate(false))}>{checking ? <><span className="update-spinner" aria-hidden="true" />{t("checking_for_updates")}</> : t("check_for_updates")}</button>
+        <button disabled={busy || updateBusy || !!updateAction || update?.phase !== "available"} aria-busy={installing} onClick={() => void run(() => requestUpdate(true))}>{installing ? <><span className="update-spinner" aria-hidden="true" />{t("installing_update")}</> : t("install_update")}</button>
       </div>
       {history.length > 0 && <><h4>{t("update_history_last_10")}</h4><div className="table-scroll"><table className="data-table"><thead><tr><th>{t("version")}</th><th>{t("status")}</th><th>{t("message")}</th></tr></thead><tbody>{[...history].reverse().slice(0, 10).map((entry, i) => <tr key={i}><td>{entry.installed}</td><td>{phaseLabel(entry.phase)}</td><td>{entry.message}</td></tr>)}</tbody></table></div></>}
 
