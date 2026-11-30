@@ -220,6 +220,15 @@ class _EnrollmentDialogState extends State<EnrollmentDialog> {
   bool pickingKey = false;
   String? keyFileError;
 
+  String normalizeHttpsAddress(String value) {
+    final address = value.trim();
+    if (address.isEmpty) return address;
+    if (RegExp(r'^[a-zA-Z][a-zA-Z0-9+.-]*://').hasMatch(address)) {
+      return address;
+    }
+    return 'https://$address';
+  }
+
   Future<void> pickPrivateKey() async {
     setState(() { pickingKey = true; keyFileError = null; });
     try {
@@ -254,12 +263,17 @@ class _EnrollmentDialogState extends State<EnrollmentDialog> {
     bool secret = false,
     int lines = 1,
     Widget? suffix,
+    TextInputType? keyboardType,
+    ValueChanged<String>? onSubmitted,
   }) => TextField(
     controller: fields[index],
     obscureText: secret,
     maxLines: lines,
     autocorrect: false,
     enableSuggestions: false,
+    keyboardType: keyboardType,
+    textCapitalization: TextCapitalization.none,
+    onSubmitted: onSubmitted,
     decoration: InputDecoration(
       labelText: label,
       hintText: hint,
@@ -335,7 +349,9 @@ class _EnrollmentDialogState extends State<EnrollmentDialog> {
         const SizedBox(height: 16),
         field(1, 'PortKeeper HTTPS address',
           hint: 'https://server.example.com:8083',
-          helper: 'HTTPS address of the PortKeeper admin API, not the SSH address.'),
+          keyboardType: TextInputType.url,
+          onSubmitted: (value) => fields[1].text = normalizeHttpsAddress(value),
+          helper: 'Enter the host and port; https:// is added automatically if omitted.'),
         const SizedBox(height: 12),
       ],
     )],
@@ -348,7 +364,10 @@ class _EnrollmentDialogState extends State<EnrollmentDialog> {
         child: const Text('Cancel'),
       ),
       FilledButton(
-        onPressed: pickingKey ? null : () => Navigator.pop(context, fields.map((c) => c.text).toList()),
+        onPressed: pickingKey ? null : () {
+          fields[1].text = normalizeHttpsAddress(fields[1].text);
+          Navigator.pop(context, fields.map((c) => c.text).toList());
+        },
         child: const Text('Continue'),
       ),
     ]))),
