@@ -208,7 +208,7 @@ export function AutomationAdmin({ api, rules, origin, initialPort }: { api: API;
       {command && <><label>{t("curl_command")}<textarea readOnly value={command} /></label><button className="secondary" onClick={download}>{t("download_curl_config")}</button></>}
       <button className="secondary" onClick={() => setIssued(undefined)}>{t("hide_secret")}</button>
     </section>}
-    <h3>{t("permissions_by_port")}</h3>
+    <details className="port-permissions" open={Boolean(portID)}><summary>{t("permissions_by_port")}</summary>
     <label>{t("port")}<select value={portID} onChange={e => selectPort(e.target.value)}>
       <option value="">{t("choose_a_port")}</option>{unique.map(p => <option key={p.port_id} value={p.port_id}>{p.service_name || p.port} · TCP {p.port}</option>)}
     </select></label>
@@ -217,6 +217,7 @@ export function AutomationAdmin({ api, rules, origin, initialPort }: { api: API;
       {active.map(c => <label key={c.id}><input type="checkbox" checked={portClients.includes(c.id)} onChange={() => setPortClients(toggle(portClients, c.id))} /> {c.name}</label>)}
       <button disabled={busy} onClick={() => void mutate("assign")}>{t("save_permissions")}</button>
     </fieldset>}
+  </details>
   </section>;
 }
 
@@ -314,22 +315,11 @@ export function ServerAdmin({ api }: { api: API }) {
   }
 
   return <section className="panel">
-    <h2>{t("administrator_devices")}</h2>
+    <div className="section-title"><h2>{t("server")}</h2><button className="secondary compact" disabled={busy} onClick={() => void run(refresh)}>{t("refresh")}</button></div>
     {error && <p role="alert" className="error">{error}</p>}
-    <button className="secondary compact" disabled={busy} onClick={() => void run(refresh)}>{t("refresh")}</button>
-    {devices.length === 0 && <p className="muted">{t("no_enrolled_devices")}</p>}
-    <ul>{devices.map(device => <li key={device.id}>
-      {device.name} · {device.id} · {formatDate(device.created_at)} {device.revoked ? "· " + t("revoked") :
-        <button className="secondary compact" disabled={busy} onClick={() => {
-          if (window.confirm(t("revoke_this_device_s_signed_api_access"))) void run(async () => {
-            await api(v2 + "/devices/" + device.id, { method: "DELETE" });
-            await refresh();
-          });
-        }}>{t("revoke")}</button>}
-    </li>)}</ul>
-    {capabilities.includes("updater") && <section>
+    {capabilities.includes("updater") && <section className="server-block">
       <h3>{t("server_update")}</h3>
-      {update && <p>{t("installed")} {update.installed} · {phaseLabel(update.phase)}{update.available ? ` · ${t("available")} ${update.available}` : ""}</p>}
+      {update && <div className="server-metrics"><div><small>{t("installed")}</small><strong>{update.installed}</strong></div><div><small>{t("available")}</small><strong>{update.available || "—"}</strong></div><div><small>{t("status")}</small><strong>{phaseLabel(update.phase)}</strong></div></div>}
       {update?.message && <p>{update.message}</p>}
       {updateAction && <div className="update-progress" role="status"><span className="loader" />{updateAction}</div>}
       <div className="table-actions">
@@ -339,6 +329,17 @@ export function ServerAdmin({ api }: { api: API }) {
       {history.length > 0 && <><h4>{t("update_history_last_10")}</h4><div className="table-scroll"><table className="data-table"><thead><tr><th>{t("version")}</th><th>{t("status")}</th><th>{t("message")}</th></tr></thead><tbody>{[...history].reverse().slice(0, 10).map((entry, i) => <tr key={i}><td>{entry.installed}</td><td>{phaseLabel(entry.phase)}</td><td>{entry.message}</td></tr>)}</tbody></table></div></>}
 
     </section>}
+    <section className="server-block"><h3>{t("administrator_devices")}</h3>    {devices.length === 0 && <p className="muted">{t("no_enrolled_devices")}</p>}
+    <div className="table-scroll"><table className="data-table"><thead><tr><th>{t("name")}</th><th>ID</th><th>{t("time")}</th><th>{t("actions")}</th></tr></thead><tbody>{devices.map(device => <tr key={device.id}>
+      <td>{device.name}</td><td><code>{device.id}</code></td><td>{formatDate(device.created_at)}</td><td>{device.revoked ? "· " + t("revoked") :
+        <button className="secondary compact" disabled={busy} onClick={() => {
+          if (window.confirm(t("revoke_this_device_s_signed_api_access"))) void run(async () => {
+            await api(v2 + "/devices/" + device.id, { method: "DELETE" });
+            await refresh();
+          });
+        }}>{t("revoke")}</button>}
+    </td></tr>)}</tbody></table></div>
+</section>
   </section>;
 }
 
