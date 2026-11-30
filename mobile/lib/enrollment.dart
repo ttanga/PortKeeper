@@ -278,9 +278,11 @@ fi
         'The platform could not create a device key.',
       );
     }
+    final detectedName = (await native.invokeMethod<String>('deviceName'))?.trim() ?? '';
+    final deviceName = detectedName.isEmpty ? (Platform.isIOS ? 'iPhone / iPad' : 'Android device') : String.fromCharCodes(detectedName.runes.take(80));
     final registration = jsonDecode(
       await command(
-        '$cli -device add -device-name ${shellWord(label)} -device-key ${shellWord(publicKey)}',
+        '$cli -device add -device-name ${shellWord(deviceName)} -device-key ${shellWord(publicKey)}',
         'Device registration failed.',
       ),
     ) as Json;
