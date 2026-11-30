@@ -192,5 +192,6 @@ export default {
   "actor": "Клиент",
   "grant": "Открыть доступ",
   "device_name": "Название устройства",
-  "rename_device": "Переименовать"
+  "rename_device": "Переименовать",
+  "update_available_open": "Доступна версия PortKeeper {version}. Перейти к обновлениям?"
 };
