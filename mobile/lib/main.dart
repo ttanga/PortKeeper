@@ -467,7 +467,7 @@ class _HomeState extends State<Home> {
         title: Row(children: [
           Container(width: 30, height: 30, decoration: BoxDecoration(color: const Color(0xff0b1220), borderRadius: BorderRadius.circular(7)), child: const Icon(Icons.shield, color: Color(0xff60a5fa), size: 23)),
           const SizedBox(width: 8),
-          Flexible(child: Text(tab == 1 ? 'Servers' : 'PortKeeper', overflow: TextOverflow.ellipsis)),
+          const Flexible(child: Text('PortKeeper', overflow: TextOverflow.ellipsis)),
         ]),
         actions: [
           if (profiles.isNotEmpty && tab != 1)
