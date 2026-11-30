@@ -185,6 +185,8 @@ class _InputDialogState extends State<InputDialog> {
 class EnrollmentDialog extends StatefulWidget {
   const EnrollmentDialog({super.key, this.previous, this.initialValues, this.failure});
   final ServerProfile? previous;
+  final List<String>? initialValues;
+  final String? failure;
 
   @override
   State<EnrollmentDialog> createState() => _EnrollmentDialogState();
