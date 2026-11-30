@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"sync/atomic"
 	"time"
 	"unsafe"
 
@@ -142,7 +143,22 @@ func main() {
 		if err != nil {
 			log.Fatalf("load PortKeeper TLS certificate/key: %v", err)
 		}
-		sharedTLS = &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12}
+		var active atomic.Pointer[tls.Certificate]
+		active.Store(&cert)
+		sharedTLS = &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: func(_ *tls.ClientHelloInfo) (*tls.Certificate, error) {
+			return active.Load(), nil
+		}}
+		go func() {
+			ticker := time.NewTicker(10 * time.Second)
+			defer ticker.Stop()
+			for range ticker.C {
+				next, _, err := portkeeper.LoadConfig(*configPath)
+				if err != nil || !next.Admin.HTTPS { continue }
+				pair, err := tls.LoadX509KeyPair(next.Admin.TLSCertFile, next.Admin.TLSKeyFile)
+				if err != nil { continue }
+				active.Store(&pair)
+			}
+		}()
 	}
 	ports := make([]uint16, 0, len(cfg.Access))
 	for _, rule := range cfg.Access {
