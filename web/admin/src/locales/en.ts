@@ -190,5 +190,7 @@ export default {
   "phase_installing": "Installing",
   "phase_idle": "Idle",
   "actor": "Client",
-  "grant": "Grant access"
+  "grant": "Grant access",
+  "device_name": "Device name",
+  "rename_device": "Rename"
 };
