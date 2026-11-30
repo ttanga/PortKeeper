@@ -227,7 +227,15 @@ func (s *Server) auditHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Lock()
 	events, err := s.readAuditLocked()
+	registry, registryErr := s.readAutomationLocked()
 	s.mu.Unlock()
+	if registryErr == nil {
+		for i := range events {
+			if events[i].Method == "digest" && events[i].Verified && events[i].ActorName == "" {
+				events[i].ActorName = registry.Clients[events[i].Actor].Name
+			}
+		}
+	}
 	if err != nil {
 		v2Error(w, http.StatusInternalServerError, "audit_unavailable")
 		return
