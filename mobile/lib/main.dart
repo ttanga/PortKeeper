@@ -319,7 +319,7 @@ class _HomeState extends State<Home> {
   bool loading = true;
   int tab = 0;
   final notifiedUpdates = <String>{};
-  int serverStatusRevision = 0;
+  final serverStatuses = <String, Future<Json>>{};
   Timer? updateTimer;
   bool inspectingUpdates = false;
 
@@ -328,9 +328,12 @@ class _HomeState extends State<Home> {
     inspectingUpdates = true;
     try {
       final available = <ServerProfile, String>{};
-      await Future.wait(profiles.map((profile) async {
+      final snapshot = List<ServerProfile>.of(profiles);
+      final checks = {for (final profile in snapshot) profile.alias: checkServerStatus(profile)};
+      setState(() => serverStatuses.addAll(checks));
+      await Future.wait(snapshot.map((profile) async {
         try {
-          final info = await PortKeeperApi(profile).call('GET', 'info');
+          final info = await checks[profile.alias]!;
           final update = info['update'];
           if (update is Map && update['phase'] == 'available' && update['available'] is String) {
             final version = update['available'] as String;
@@ -339,7 +342,6 @@ class _HomeState extends State<Home> {
         } catch (_) { /* Offline servers do not block discovery. */ }
       }));
       if (!mounted) return;
-      setState(() => serverStatusRevision++);
       if (available.isEmpty || ModalRoute.of(context)?.isCurrent != true) return;
       for (final entry in available.entries) { notifiedUpdates.add('${entry.key.alias}:${entry.value}'); }
       final chosen = await showDialog<ServerProfile>(context: context, builder: (context) => AlertDialog(
@@ -349,7 +351,7 @@ class _HomeState extends State<Home> {
       ));
       if (mounted && chosen != null) {
         await Navigator.push(context, MaterialPageRoute<void>(builder: (_) => ManagementPage(PortKeeperApi(chosen), 'update')));
-        if (mounted) setState(() => serverStatusRevision++);
+        if (mounted) { setState(() => serverStatuses[chosen.alias] = checkServerStatus(chosen)); }
       }
     } finally { inspectingUpdates = false; }
   }
@@ -484,7 +486,10 @@ class _HomeState extends State<Home> {
       for (var i = 6; i <= 8; i++) {
         values[i] = '';
       }
-      if (mounted) setState(() => onboarding = null);
+      if (mounted) {
+        setState(() => onboarding = null);
+        unawaited(inspectUpdates());
+      }
     }
   }
 
@@ -502,6 +507,7 @@ class _HomeState extends State<Home> {
       if (mounted) {
         setState(() {
           profiles = next;
+          serverStatuses.remove(profile.alias);
           if (selected == profile) selected = next.firstOrNull;
         });
       }
@@ -568,7 +574,6 @@ class _HomeState extends State<Home> {
                   : tab == 1 || profile == null
                   ? RefreshIndicator(
                     onRefresh: () async {
-                      setState(() => serverStatusRevision++);
                       await inspectUpdates();
                     },
                     child: ListView(
@@ -594,14 +599,19 @@ class _HomeState extends State<Home> {
                         for (final p in profiles)
                           ProfileTile(
                             key: ValueKey(p.alias),
-                            statusRevision: serverStatusRevision,
+                            status: serverStatuses[p.alias],
+                            onRefreshStatus: () { if (mounted) setState(() => serverStatuses[p.alias] = checkServerStatus(p)); },
                             profile: p,
                             onOpen: onboarding != null
                                 ? null
-                                : () => setState(() {
-                                    selected = p;
-                                    tab = 0;
-                                  }),
+                                : () async {
+                                    setState(() => selected = p);
+                                    await Navigator.push(context, MaterialPageRoute<void>(builder: (_) => Scaffold(
+                                      appBar: AppBar(title: Text(p.label)),
+                                      body: SafeArea(child: ServerView(profile: p, advanced: true, saveFavorites: () async {})),
+                                    )));
+                                    if (mounted) setState(() => serverStatuses[p.alias] = checkServerStatus(p));
+                                  },
                             onReenroll: onboarding != null ? null : () => add(false, previous: p),
                             onRemove: onboarding != null
                                 ? null
@@ -635,38 +645,8 @@ class _HomeState extends State<Home> {
   }
 }
 
-class ProfileTile extends StatefulWidget {
-  const ProfileTile({
-    super.key,
-    required this.profile,
-    this.statusRevision = 0,
-    this.onOpen,
-    this.onRemove,
-    this.onReenroll,
-  });
-  final ServerProfile profile;
-  final int statusRevision;
-  final VoidCallback? onOpen;
-  final VoidCallback? onRemove;
-  final VoidCallback? onReenroll;
-
-  @override
-  State<ProfileTile> createState() => _ProfileTileState();
-}
-
-class _ProfileTileState extends State<ProfileTile> {
-  late final api = PortKeeperApi(widget.profile);
-  late Future<Json> status = checkStatus();
-
-  @override
-  void didUpdateWidget(covariant ProfileTile oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.statusRevision != widget.statusRevision) {
-      status = checkStatus();
-    }
-  }
-
-  Future<Json> checkStatus() async {
+Future<Json> checkServerStatus(ServerProfile profile) async {
+    final api = PortKeeperApi(profile);
     final info = await api.call('GET', 'info');
     if ((info['capabilities'] as List? ?? []).contains('updater')) {
       try {
@@ -678,9 +658,43 @@ class _ProfileTileState extends State<ProfileTile> {
     return info;
   }
 
+
+class ProfileTile extends StatefulWidget {
+  const ProfileTile({
+    super.key,
+    required this.profile,
+    this.status,
+    this.onRefreshStatus,
+    this.onOpen,
+    this.onRemove,
+    this.onReenroll,
+  });
+  final ServerProfile profile;
+  final Future<Json>? status;
+  final VoidCallback? onRefreshStatus;
+  final VoidCallback? onOpen;
+  final VoidCallback? onRemove;
+  final VoidCallback? onReenroll;
+
+  @override
+  State<ProfileTile> createState() => _ProfileTileState();
+}
+
+class _ProfileTileState extends State<ProfileTile> {
+  late final api = PortKeeperApi(widget.profile);
+  late Future<Json> fallbackStatus = checkServerStatus(widget.profile);
+
+  @override
+  void didUpdateWidget(covariant ProfileTile oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.profile.alias != widget.profile.alias) {
+      fallbackStatus = checkServerStatus(widget.profile);
+    }
+  }
+
   @override
   Widget build(BuildContext context) => FutureBuilder<Json>(
-    future: status,
+    future: widget.status ?? fallbackStatus,
     builder: (context, result) {
       final info = result.data;
       final failure = result.error;
@@ -712,7 +726,7 @@ class _ProfileTileState extends State<ProfileTile> {
                   appBar: AppBar(title: Text(widget.profile.label)),
                   body: SafeArea(child: ServerView(profile: widget.profile, advanced: true, saveFavorites: () async {})),
                 ))).then((_) {
-                  if (mounted) setState(() => status = checkStatus());
+                  if (mounted) widget.onRefreshStatus?.call();
                 });
               case 'update':
                 Navigator.push(
@@ -721,7 +735,7 @@ class _ProfileTileState extends State<ProfileTile> {
                     builder: (_) => ManagementPage(api, 'update'),
                   ),
                 ).then((_) {
-                  if (mounted) setState(() => status = checkStatus());
+                  if (mounted) widget.onRefreshStatus?.call();
                 });
               case 'reenroll':
                 if (denied) {
