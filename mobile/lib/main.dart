@@ -1387,7 +1387,7 @@ class _GrantsPageState extends State<GrantsPage> {
           if (notice != null) Text(notice!),
           Row(children: [
             Expanded(child: Text('Allowed IP addresses', style: Theme.of(context).textTheme.titleMedium)),
-            FilledButton.icon(onPressed: busy ? null : grant, icon: const Icon(Icons.add), label: const Text('Add IP')),
+            IconButton(tooltip: 'Add IP', onPressed: busy ? null : grant, icon: const Icon(Icons.add)),
           ]),
           const SizedBox(height: 8),
           if (!busy && error == null && objects(data, 'entries').isEmpty)
