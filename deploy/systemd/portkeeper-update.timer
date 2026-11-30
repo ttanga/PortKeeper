@@ -1,5 +1,5 @@
 [Unit]
-Description=Recover interrupted PortKeeper updater operations
+Description=Recover interrupted operations and check PortKeeper releases hourly
 
 [Timer]
 OnBootSec=1min
