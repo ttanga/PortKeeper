@@ -240,3 +240,11 @@ button.compact, .table-actions button { box-sizing:border-box; min-height:34px; 
 
 button.danger-text { color:#fecaca; background:#451c27; border:1px solid #b45360; }
 button.danger-text:hover:not(:disabled) { color:#fff; background:#991b1b; border-color:#ef4444; }
+
+.update-current { color:#6ee7b7; }
+.update-available { color:#facc15; }
+.update-buttons { gap:10px; margin-top:16px; }
+.update-buttons button { display:inline-flex; align-items:center; justify-content:center; gap:9px; min-height:42px; padding:10px 16px; font-size:14px; line-height:20px; }
+.update-spinner { display:inline-block; width:16px; height:16px; flex:none; border:2px solid currentColor; border-right-color:transparent; border-radius:50%; animation:pk-spin .8s linear infinite; }
+button:disabled { cursor:not-allowed; }
+.update-buttons button[aria-busy="true"] { cursor:progress; opacity:.85; }
