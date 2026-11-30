@@ -285,25 +285,6 @@ class _HomeState extends State<Home> {
       builder: (_) => EnrollmentDialog(install: install),
     );
     if (values == null || !mounted) return;
-    final pin = await showDialog<bool>(
-      context: context,
-      builder: (context) => SimpleDialog(
-        title: const Text('Verify the HTTPS certificate'),
-        children: [
-          SimpleDialogOption(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Use platform certificate authorities'),
-          ),
-          SimpleDialogOption(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text(
-              'Trust the configured certificate obtained over SSH',
-            ),
-          ),
-        ],
-      ),
-    );
-    if (pin == null || !mounted) return;
     setState(() {
       onboarding = 'Preparing enrollment';
       error = null;
@@ -355,7 +336,6 @@ class _HomeState extends State<Home> {
         password: values[6],
         privateKey: values[7].trim(),
         passphrase: values[8],
-        pinCertificate: pin,
         release: install ? 'latest' : '',
         installerSHA256: '',
         progress: (value) {
