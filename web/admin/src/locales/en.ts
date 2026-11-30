@@ -196,5 +196,7 @@ export default {
   "update_available_open": "PortKeeper {version} is available. Open updates?",
   "remove_client": "Remove client",
   "download_credentials": "Download credentials",
-  "download_full_config": "Download full config"
+  "download_full_config": "Download full config",
+  "server_up_to_date": "Server is up to date",
+  "new_update_available": "New update available"
 };
