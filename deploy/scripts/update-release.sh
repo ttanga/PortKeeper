@@ -123,8 +123,15 @@ if [[ ! -e "$incoming" && ! -L "$incoming" ]]; then
   if grep -Eq '"phase":"(checking|installing|recovering)"' "$status/current.json"; then
     updater_status failed 'An interrupted operation did not change the running release.'
   fi
-  exit 0
-fi
+  # Hourly discovery shares the worker lock and never installs automatically.
+  now=$(date +%s)
+  last=0
+  if [[ -f "$job/last-check" ]]; then read -r last < "$job/last-check" || last=0; fi
+  [[ "$last" =~ ^[0-9]{1,12}$ ]] || last=0
+  if [[ -z "$installed" ]] || (( now >= last && now - last < 3600 )); then exit 0; fi
+  intent=check
+  updater_status checking 'Fetching and verifying the stable release manifest.'
+else
 # Leave the public request present during phase setup so concurrent submissions
 # see either one queued request or an active operation.
 updater_status checking 'Fetching and verifying the stable release manifest.'
@@ -135,6 +142,8 @@ if [[ -L "$job/request" || ! -f "$job/request" ]] || [[ $(stat -c '%s' "$job/req
 fi
 IFS= read -r intent < "$job/request"
 rm -f "$job/request"
+fi
+printf '%s\n' "$(date +%s)" > "$job/last-check"
 if [[ $intent != check && ! $intent =~ ^start\ v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   updater_status failed 'Malformed update request.'
   exit 1
