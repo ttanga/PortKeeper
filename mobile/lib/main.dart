@@ -106,9 +106,11 @@ class _InputDialogState extends State<InputDialog> {
       final value = utf8.decode(bytes);
       if (mounted) controllers[index].text = value;
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(displayError(e))),
-      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(displayError(e))),
+        );
+      }
     }
   }
 
@@ -2172,7 +2174,9 @@ class _LegacyLinksPageState extends State<LegacyLinksPage> {
     } catch (e) {
       if (mounted) setState(() => error = displayError(e));
     } finally {
-      if (mounted) setState(() => busy = false);
+      if (mounted) {
+        setState(() => busy = false);
+      }
     }
   }
 
