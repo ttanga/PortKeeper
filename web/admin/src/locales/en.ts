@@ -193,5 +193,8 @@ export default {
   "grant": "Grant access",
   "device_name": "Device name",
   "rename_device": "Rename",
-  "update_available_open": "PortKeeper {version} is available. Open updates?"
+  "update_available_open": "PortKeeper {version} is available. Open updates?",
+  "remove_client": "Remove client",
+  "download_credentials": "Download credentials",
+  "download_full_config": "Download full config"
 };
