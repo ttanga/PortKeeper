@@ -192,5 +192,6 @@ export default {
   "actor": "Client",
   "grant": "Grant access",
   "device_name": "Device name",
-  "rename_device": "Rename"
+  "rename_device": "Rename",
+  "update_available_open": "PortKeeper {version} is available. Open updates?"
 };
