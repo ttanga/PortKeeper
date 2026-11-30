@@ -1,3 +1,4 @@
+import { t, useLanguage } from "./i18n";
 import { useEffect, useState, type FormEvent } from "react";
 
 export type Rule = {
@@ -22,6 +23,7 @@ const v2 = "/api/v2/browser";
 const json = (method: string, body: unknown): RequestInit => ({ method, body: JSON.stringify(body) });
 
 export function ManualGrants({ api, port, onChange }: { api: API; port: number; onChange: () => void }) {
+  useLanguage();
   const [entries, setEntries] = useState<Grant[]>([]);
   const [max, setMax] = useState(0);
   const [ip, setIP] = useState("");
@@ -65,34 +67,35 @@ export function ManualGrants({ api, port, onChange }: { api: API; port: number; 
     event.preventDefault();
     const target = ip.trim();
     if (!/^[0-9a-f:.]+$/i.test(target) || (!target.includes(".") && !target.includes(":"))) {
-      setError("Enter one IPv4 or IPv6 address.");
+      setError(t("enter_one_ipv4_or_ipv6_address"));
       return;
     }
     void change("grant", target);
   }
 
   return <div className="cidr-editor">
-    <h3>Open for another IP</h3>
-    <p className="muted">Anyone sharing the target IP can use the port. Revoking removes the entire temporary port and IP pair. Permanent CIDRs still apply.</p>
+    <h3>{t("open_for_another_ip")}</h3>
+    <p className="muted">{t("anyone_sharing_the_target_ip_can_use_the_port_revoking_removes_the_entire_temporary_port_and_ip_pair_permanent_cidrs_still_apply")}</p>
     <form className="form-grid" onSubmit={submit}>
-      <label>Target IP<input spellCheck={false} autoComplete="off" required maxLength={45} value={ip} onChange={e => setIP(e.target.value)} /></label>
-      <label>Duration<select value={hours} onChange={e => setHours(e.target.value)}><option value="">Server default</option>{[1, 6, 24].filter(h => h * 3600 <= max).map(h => <option key={h} value={h}>{h} h</option>)}</select></label>
-      <label>Comment<input maxLength={256} value={comment} onChange={e => setComment(e.target.value)} /></label>
-      <div><button disabled={busy}>Open access</button></div>
+      <label>{t("target_ip")}<input spellCheck={false} autoComplete="off" required maxLength={45} value={ip} onChange={e => setIP(e.target.value)} /></label>
+      <label>{t("duration")}<select value={hours} onChange={e => setHours(e.target.value)}><option value="">{t("server_default")}</option>{[1, 6, 24].filter(h => h * 3600 <= max).map(h => <option key={h} value={h}>{h} h</option>)}</select></label>
+      <label>{t("comment")}<input maxLength={256} value={comment} onChange={e => setComment(e.target.value)} /></label>
+      <div><button disabled={busy}>{t("open_access")}</button></div>
     </form>
     {error && <p role="alert" className="error">{error}</p>}
     {status && <p role="status">{status}</p>}
-    <h4>Active temporary access</h4>
-    {entries.length === 0 && <p className="muted">No active grants.</p>}
+    <h4>{t("active_temporary_access")}</h4>
+    {entries.length === 0 && <p className="muted">{t("no_active_grants")}</p>}
     <ul>{entries.map(entry => <li key={entry.ip}>
       <code>{entry.ip}</code> · {new Date(entry.expires_at).toLocaleString()} {entry.comment}
-      <div className="table-actions"><button className="secondary compact" disabled={busy} onClick={() => void change("renew", entry.ip)}>Renew</button>
-      <button className="secondary compact" disabled={busy} onClick={() => void change("revoke", entry.ip)}>Revoke</button></div>
+      <div className="table-actions"><button className="secondary compact" disabled={busy} onClick={() => void change("renew", entry.ip)}>{t("renew")}</button>
+      <button className="secondary compact" disabled={busy} onClick={() => void change("revoke", entry.ip)}>{t("revoke")}</button></div>
     </li>)}</ul>
   </div>;
 }
 
 export function AutomationAdmin({ api, rules, origin, initialPort }: { api: API; rules: Rule[]; origin: string; initialPort: string }) {
+  useLanguage();
   const [registry, setRegistry] = useState<Clients>();
   const [clientID, setClientID] = useState("");
   const [name, setName] = useState("");
@@ -131,7 +134,7 @@ export function AutomationAdmin({ api, rules, origin, initialPort }: { api: API;
 
   async function mutate(action: "save" | "rotate" | "revoke" | "assign") {
     if (!registry) return;
-    if ((action === "rotate" || action === "revoke") && !window.confirm("This invalidates the previous secret. Existing grants can last until expiry. Continue?")) return;
+    if ((action === "rotate" || action === "revoke") && !window.confirm(t("this_invalidates_the_previous_secret_existing_grants_can_last_until_expiry_continue"))) return;
     setIssued(undefined);
     setError("");
     setBusy(true);
@@ -178,47 +181,48 @@ export function AutomationAdmin({ api, rules, origin, initialPort }: { api: API;
   }
 
   return <section className="panel">
-    <h2>Клиенты автоматизации</h2>
+    <h2>{t("automation_clients")}</h2>
     {error && <p role="alert" className="error">{error}</p>}
-    <div className="section-title"><p className="muted">Программный доступ к выбранным портам</p><button onClick={() => { selectClient(); setIssued(undefined); setEditing(true); }}>＋ Добавить клиента</button></div>
-    <div className="table-scroll"><table className="data-table"><thead><tr><th>Клиент</th><th>Порты</th><th>Последний запрос</th><th>Действия</th></tr></thead><tbody>{active.map(client => <tr key={client.id}><td>{client.name}</td><td>{unique.filter(p => client.ports.includes(p.port_id!)).map(p => p.port).join(", ") || "—"}</td><td>{client.last_activity || "—"}</td><td><button className="secondary compact" onClick={() => { selectClient(client); setIssued(undefined); setEditing(true); }}>Изменить</button></td></tr>)}</tbody></table></div>
-    {active.length === 0 && <p className="muted">Нет клиентов автоматизации.</p>}
+    <div className="section-title"><p className="muted">{t("programmatic_access_to_selected_ports")}</p><button onClick={() => { selectClient(); setIssued(undefined); setEditing(true); }}>{t("add_client")}</button></div>
+    <div className="table-scroll"><table className="data-table"><thead><tr><th>{t("client")}</th><th>{t("ports")}</th><th>{t("last_request")}</th><th>{t("actions")}</th></tr></thead><tbody>{active.map(client => <tr key={client.id}><td>{client.name}</td><td>{unique.filter(p => client.ports.includes(p.port_id!)).map(p => p.port).join(", ") || "—"}</td><td>{client.last_activity || "—"}</td><td><button className="secondary compact" onClick={() => { selectClient(client); setIssued(undefined); setEditing(true); }}>{t("edit")}</button></td></tr>)}</tbody></table></div>
+    {active.length === 0 && <p className="muted">{t("no_automation_clients")}</p>}
     {editing && <form className="editor-form" onSubmit={e => { e.preventDefault(); void mutate("save"); }}>
-      <label>Name<input maxLength={120} required value={name} onChange={e => setName(e.target.value)} /></label>
-      {active.find(c => c.id === clientID)?.last_activity && <p>Last request {active.find(c => c.id === clientID)?.last_activity} · {active.find(c => c.id === clientID)?.last_ip}</p>}
-      <fieldset><legend>Разрешённые порты</legend>
-        <button type="button" className="secondary compact" onClick={() => setPorts(unique.map(p => p.port_id!))}>Выбрать все порты</button>
+      <label>{t("name")}<input maxLength={120} required value={name} onChange={e => setName(e.target.value)} /></label>
+      {active.find(c => c.id === clientID)?.last_activity && <p>{t("last_request")} {active.find(c => c.id === clientID)?.last_activity} · {active.find(c => c.id === clientID)?.last_ip}</p>}
+      <fieldset><legend>{t("allowed_ports")}</legend>
+        <button type="button" className="secondary compact" onClick={() => setPorts(unique.map(p => p.port_id!))}>{t("select_all_ports")}</button>
         {unique.map(rule => <label key={rule.port_id}><input type="checkbox" checked={ports.includes(rule.port_id!)} onChange={() => setPorts(toggle(ports, rule.port_id!))} /> {rule.service_name || rule.port} · TCP {rule.port}</label>)}
       </fieldset>
       <div className="table-actions">
-        <button disabled={busy || !registry}>Сохранить клиента</button>
-        {clientID && <><button type="button" className="secondary compact" disabled={busy} onClick={() => void mutate("rotate")}>Перевыпустить секрет</button>
-        <button type="button" className="secondary compact" disabled={busy} onClick={() => void mutate("revoke")}>Revoke</button></>}
+        <button disabled={busy || !registry}>{t("save_client")}</button>
+        {clientID && <><button type="button" className="secondary compact" disabled={busy} onClick={() => void mutate("rotate")}>{t("rotate_secret")}</button>
+        <button type="button" className="secondary compact" disabled={busy} onClick={() => void mutate("revoke")}>{t("revoke")}</button></>}
       </div>
-      <button type="button" className="secondary compact" onClick={() => setEditing(false)}>Закрыть</button>
+      <button type="button" className="secondary compact" onClick={() => setEditing(false)}>{t("close")}</button>
     </form>}
     {issued && <section>
-      <h3>Save this secret now</h3><p>It is shown once. Protect the curl config like a password.</p>
-      <label>Secret<input readOnly value={issued.secret} /></label>
-      <label>Port<select value={credentialPort} onChange={e => setCredentialPort(e.target.value)}>
-        <option value="">Choose a permitted port</option>{unique.filter(p => issued.ports.includes(p.port_id!)).map(p => <option value={p.port_id} key={p.port_id}>{p.service_name || p.port}</option>)}
+      <h3>{t("save_this_secret_now")}</h3><p>{t("it_is_shown_once_protect_the_curl_config_like_a_password")}</p>
+      <label>{t("secret")}<input readOnly value={issued.secret} /></label>
+      <label>{t("port")}<select value={credentialPort} onChange={e => setCredentialPort(e.target.value)}>
+        <option value="">{t("choose_a_permitted_port")}</option>{unique.filter(p => issued.ports.includes(p.port_id!)).map(p => <option value={p.port_id} key={p.port_id}>{p.service_name || p.port}</option>)}
       </select></label>
-      {command && <><label>curl command<textarea readOnly value={command} /></label><button className="secondary" onClick={download}>Download curl config</button></>}
-      <button className="secondary" onClick={() => setIssued(undefined)}>Hide secret</button>
+      {command && <><label>{t("curl_command")}<textarea readOnly value={command} /></label><button className="secondary" onClick={download}>{t("download_curl_config")}</button></>}
+      <button className="secondary" onClick={() => setIssued(undefined)}>{t("hide_secret")}</button>
     </section>}
-    <h3>Разрешения по порту</h3>
-    <label>Port<select value={portID} onChange={e => selectPort(e.target.value)}>
-      <option value="">Выберите порт</option>{unique.map(p => <option key={p.port_id} value={p.port_id}>{p.service_name || p.port} · TCP {p.port}</option>)}
+    <h3>{t("permissions_by_port")}</h3>
+    <label>{t("port")}<select value={portID} onChange={e => selectPort(e.target.value)}>
+      <option value="">{t("choose_a_port")}</option>{unique.map(p => <option key={p.port_id} value={p.port_id}>{p.service_name || p.port} · TCP {p.port}</option>)}
     </select></label>
-    {portID && <fieldset><legend>Разрешённые клиенты</legend>
-      <button className="secondary compact" onClick={() => setPortClients(active.map(c => c.id))}>Выбрать всех клиентов</button>
+    {portID && <fieldset><legend>{t("allowed_clients")}</legend>
+      <button className="secondary compact" onClick={() => setPortClients(active.map(c => c.id))}>{t("select_all_clients")}</button>
       {active.map(c => <label key={c.id}><input type="checkbox" checked={portClients.includes(c.id)} onChange={() => setPortClients(toggle(portClients, c.id))} /> {c.name}</label>)}
-      <button disabled={busy} onClick={() => void mutate("assign")}>Сохранить разрешения</button>
+      <button disabled={busy} onClick={() => void mutate("assign")}>{t("save_permissions")}</button>
     </fieldset>}
   </section>;
 }
 
 export function AuditAdmin({ api }: { api: API }) {
+  useLanguage();
   const [events, setEvents] = useState<Audit[]>([]);
   const [before, setBefore] = useState("");
   const [filters, setFilters] = useState({ port: "", actor: "", method: "", result: "" });
@@ -237,14 +241,14 @@ export function AuditAdmin({ api }: { api: API }) {
   }
   useEffect(() => { void search(); }, []);
   return <section className="panel">
-    <h2>Журнал доступа</h2>
+    <h2>{t("access_log")}</h2>
     <form className="form-grid" onSubmit={e => { e.preventDefault(); void search(); }}>
       {(Object.keys(filters) as (keyof typeof filters)[]).map(key => <label key={key}>{key}<input value={filters[key]} onChange={e => setFilters({ ...filters, [key]: e.target.value })} /></label>)}
-      <div><button>Фильтровать</button></div>
+      <div><button>{t("filter")}</button></div>
     </form>
     {error && <p role="alert" className="error">{error}</p>}
-    <div className="table-scroll"><table className="data-table"><thead><tr><th>Время</th><th>Метод</th><th>Клиент</th><th>IP источника</th><th>IP назначения</th><th>TCP</th><th>Результат</th></tr></thead><tbody>{events.map((event, i) => <tr key={i}><td>{new Date(event.time).toLocaleString()}</td><td>{event.method}</td><td>{event.actor || "—"}{event.actor && !event.verified ? " (не подтверждён)" : ""}</td><td>{event.source_ip}</td><td>{event.target_ip}</td><td>{event.port || "—"}</td><td>{event.result} {event.reason}</td></tr>)}</tbody></table></div>
-    {before && <button className="secondary" onClick={() => void search(before)}>Более ранние события</button>}
+    <div className="table-scroll"><table className="data-table"><thead><tr><th>{t("time")}</th><th>{t("method")}</th><th>{t("client")}</th><th>{t("source_ip")}</th><th>{t("target_ip_address")}</th><th>TCP</th><th>{t("result")}</th></tr></thead><tbody>{events.map((event, i) => <tr key={i}><td>{new Date(event.time).toLocaleString()}</td><td>{event.method}</td><td>{event.actor || "—"}{event.actor && !event.verified ? t("unverified") : ""}</td><td>{event.source_ip}</td><td>{event.target_ip}</td><td>{event.port || "—"}</td><td>{event.result} {event.reason}</td></tr>)}</tbody></table></div>
+    {before && <button className="secondary" onClick={() => void search(before)}>{t("older_events")}</button>}
   </section>;
 }
 
@@ -252,6 +256,7 @@ type Device = { id: string; name: string; created_at: string; revoked: boolean }
 type Update = { phase: string; installed: string; available?: string; message?: string; notes?: string };
 
 export function ServerAdmin({ api }: { api: API }) {
+  useLanguage();
   const [devices, setDevices] = useState<Device[]>([]);
   const [capabilities, setCapabilities] = useState<string[]>([]);
   const [update, setUpdate] = useState<Update>();
@@ -287,7 +292,7 @@ export function ServerAdmin({ api }: { api: API }) {
   const [updateAction, setUpdateAction] = useState("");
   async function requestUpdate(install: boolean) {
     if (install && !window.confirm(`Install verified update ${update?.available}? The server can temporarily disconnect.`)) return;
-    setUpdateAction(install ? "Установка обновления…" : "Проверка обновлений…");
+    setUpdateAction(install ? t("installing_update") : t("checking_for_updates"));
     try {
     await api(v2 + "/update/" + (install ? "start" : "check"), { method: "POST" });
     setUpdate(previous => previous && { ...previous, phase: "queued" });
@@ -305,40 +310,41 @@ export function ServerAdmin({ api }: { api: API }) {
         // Restart briefly disconnects browser requests.
       }
     }
-    throw new Error("The updater is still running or the server disconnected. Sign in again if needed and refresh status.");
+    throw new Error(t("the_updater_is_still_running_or_the_server_disconnected_sign_in_again_if_needed_and_refresh_status"));
     } finally { setUpdateAction(""); }
   }
 
   return <section className="panel">
-    <h2>Устройства администраторов</h2>
+    <h2>{t("administrator_devices")}</h2>
     {error && <p role="alert" className="error">{error}</p>}
-    <button className="secondary compact" disabled={busy} onClick={() => void run(refresh)}>Обновить данные</button>
-    {devices.length === 0 && <p className="muted">Нет зарегистрированных устройств.</p>}
+    <button className="secondary compact" disabled={busy} onClick={() => void run(refresh)}>{t("refresh")}</button>
+    {devices.length === 0 && <p className="muted">{t("no_enrolled_devices")}</p>}
     <ul>{devices.map(device => <li key={device.id}>
       {device.name} · {device.id} · {new Date(device.created_at).toLocaleString()} {device.revoked ? "· Revoked" :
         <button className="secondary compact" disabled={busy} onClick={() => {
-          if (window.confirm("Revoke this device's signed API access?")) void run(async () => {
+          if (window.confirm(t("revoke_this_device_s_signed_api_access"))) void run(async () => {
             await api(v2 + "/devices/" + device.id, { method: "DELETE" });
             await refresh();
           });
-        }}>Revoke</button>}
+        }}>{t("revoke")}</button>}
     </li>)}</ul>
     {capabilities.includes("updater") && <section>
-      <h3>Обновление сервера</h3>
-      {update && <p>Installed {update.installed} · {update.phase}{update.available ? ` · Available ${update.available}` : ""}</p>}
+      <h3>{t("server_update")}</h3>
+      {update && <p>{t("installed")} {update.installed} · {update.phase}{update.available ? ` · Available ${update.available}` : ""}</p>}
       {update?.message && <p>{update.message}</p>}
       {updateAction && <div className="update-progress" role="status"><span className="loader" />{updateAction}</div>}
       <div className="table-actions">
-        <button className="secondary compact" disabled={busy} onClick={() => void run(() => requestUpdate(false))}>Проверить обновления</button>
-        <button disabled={busy || update?.phase !== "available"} onClick={() => void run(() => requestUpdate(true))}>Установить обновление</button>
+        <button className="secondary compact" disabled={busy} onClick={() => void run(() => requestUpdate(false))}>{t("check_for_updates")}</button>
+        <button disabled={busy || update?.phase !== "available"} onClick={() => void run(() => requestUpdate(true))}>{t("install_update")}</button>
       </div>
-      {history.length > 0 && <><h4>История обновлений (последние 10)</h4><div className="table-scroll"><table className="data-table"><thead><tr><th>Версия</th><th>Статус</th><th>Сообщение</th></tr></thead><tbody>{[...history].reverse().slice(0, 10).map((entry, i) => <tr key={i}><td>{entry.installed}</td><td>{entry.phase}</td><td>{entry.message}</td></tr>)}</tbody></table></div></>}
+      {history.length > 0 && <><h4>{t("update_history_last_10")}</h4><div className="table-scroll"><table className="data-table"><thead><tr><th>{t("version")}</th><th>{t("status")}</th><th>{t("message")}</th></tr></thead><tbody>{[...history].reverse().slice(0, 10).map((entry, i) => <tr key={i}><td>{entry.installed}</td><td>{entry.phase}</td><td>{entry.message}</td></tr>)}</tbody></table></div></>}
 
     </section>}
   </section>;
 }
 
 export function PortCreator({ api, onSave, onCancel }: { api: API; onSave: () => void; onCancel: () => void }) {
+  useLanguage();
   const [source, setSource] = useState<{ revision: string }>();
   const [registry, setRegistry] = useState<Clients>();
   const [port, setPort] = useState("");
@@ -383,23 +389,23 @@ export function PortCreator({ api, onSave, onCancel }: { api: API; onSave: () =>
   }
 
   return <form className="cidr-editor" onSubmit={save}>
-    <h3>Add protected port</h3>
+    <h3>{t("add_protected_port")}</h3>
     {error && <p role="alert" className="error">{error}</p>}
     <div className="form-grid">
-      <label>TCP port<input type="number" min="1" max="65535" value={port} onChange={e => setPort(e.target.value)} required /></label>
-      <label>Service<input maxLength={120} value={name} onChange={e => setName(e.target.value)} /></label>
-      <label>Service path<input value={path} onChange={e => setPath(e.target.value)} /></label>
-      <label>Permanent CIDRs<textarea rows={3} value={cidrs} onChange={e => setCIDRs(e.target.value)} /></label>
+      <label>{t("tcp_port")}<input type="number" min="1" max="65535" value={port} onChange={e => setPort(e.target.value)} required /></label>
+      <label>{t("service")}<input maxLength={120} value={name} onChange={e => setName(e.target.value)} /></label>
+      <label>{t("service_path")}<input value={path} onChange={e => setPath(e.target.value)} /></label>
+      <label>{t("permanent_cidrs")}<textarea rows={3} value={cidrs} onChange={e => setCIDRs(e.target.value)} /></label>
     </div>
-    <fieldset><legend>Initial automation clients</legend>
-      <button type="button" className="secondary compact" disabled={busy || active.length === 0} onClick={() => setSelected(active.map(c => c.id))}>Add all active clients</button>
+    <fieldset><legend>{t("initial_automation_clients")}</legend>
+      <button type="button" className="secondary compact" disabled={busy || active.length === 0} onClick={() => setSelected(active.map(c => c.id))}>{t("add_all_active_clients")}</button>
       {active.map(client => <label key={client.id}><input type="checkbox" checked={selected.includes(client.id)}
         onChange={e => setSelected(current => e.target.checked ? [...current, client.id] : current.filter(id => id !== client.id))} /> {client.name}</label>)}
     </fieldset>
     <div className="table-actions">
-      <button disabled={busy || !source || !registry}>Create port</button>
-      <button type="button" className="secondary compact" disabled={busy} onClick={() => void refresh()}>Reload revisions</button>
-      <button type="button" className="secondary compact" disabled={busy} onClick={onCancel}>Cancel</button>
+      <button disabled={busy || !source || !registry}>{t("create_port")}</button>
+      <button type="button" className="secondary compact" disabled={busy} onClick={() => void refresh()}>{t("reload_revisions")}</button>
+      <button type="button" className="secondary compact" disabled={busy} onClick={onCancel}>{t("cancel")}</button>
     </div>
   </form>;
 }
