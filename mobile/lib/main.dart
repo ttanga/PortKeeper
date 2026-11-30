@@ -802,17 +802,7 @@ class _ServerViewState extends State<ServerView> {
             value: ((aliases[i]['allowed_networks'] as List?) ?? []).join('\n'),
             lines: 3,
           ),
-          if (rule != null) ...[
-            Input(
-              'Legacy mode ${i + 1} (disabled, optional, required)',
-              value: aliases[i]['legacy_mode'] as String? ?? 'disabled',
-            ),
-            Input(
-              'Legacy client IDs ${i + 1}, one per line',
-              value: ((aliases[i]['legacy_clients'] as List?) ?? []).join('\n'),
-              lines: 2,
-            ),
-          ],
+
         ],
       ],
       message: rule == null ? null : 'Anyone with an enabled Legacy URL can open access. Legacy client IDs are self-asserted.',
@@ -887,8 +877,6 @@ class _ServerViewState extends State<ServerView> {
           'service_name': values[offset++],
           'path': values[offset++],
           'allowed_networks': lines(values[offset++]),
-          if (rule != null) 'legacy_mode': values[offset++],
-          if (rule != null) 'legacy_clients': lines(values[offset++]),
         });
       }
       await api.call(
@@ -909,11 +897,11 @@ class _ServerViewState extends State<ServerView> {
   Future<void> legacy(Json rule) async {
     final id = rule['port_id'];
     final aliases = rules
-        .where((r) => r['port_id'] == id && r['legacy_mode'] != 'disabled')
+        .where((r) => r['port_id'] == id && (r['guid'] as String? ?? '').isNotEmpty)
         .toList();
     if (aliases.isEmpty) {
       setState(
-        () => error = 'Enable Legacy in the port editor to create a link.',
+        () => error = 'No GUID is configured for this port.',
       );
       return;
     }
@@ -924,7 +912,7 @@ class _ServerViewState extends State<ServerView> {
         children: [
           for (var i = 0; i < aliases.length; i++)
             SimpleDialogOption(
-              child: Text('Alias ${i + 1} · ${aliases[i]['legacy_mode']}'),
+              child: Text('Alias ${i + 1}'),
               onPressed: () => Navigator.pop(context, aliases[i]),
             ),
         ],
@@ -970,20 +958,7 @@ class _ServerViewState extends State<ServerView> {
         );
       });
     } else if (choice == 'copy') {
-      final values = await ask(
-        context,
-        'Legacy client ID',
-        [const Input('Client ID')],
-        message: 'Anyone holding the URL can use it. The client ID is self-asserted.',
-      );
-      if (values == null || !mounted) return;
       await operation(() async {
-        final client = values.first.trim();
-        if ((client.isEmpty && picked['legacy_mode'] == 'required') ||
-            (client.isNotEmpty &&
-                !RegExp(r'^[A-Za-z0-9_-]{1,64}$').hasMatch(client))) {
-          throw const FormatException('Enter a valid Legacy client ID.');
-        }
         final origin = Uri.tryParse(
           portData['public_base_url'] as String? ?? '',
         );
@@ -1004,7 +979,7 @@ class _ServerViewState extends State<ServerView> {
         }
         final url = origin.replace(
           pathSegments: [picked['guid'] as String],
-          queryParameters: client.isEmpty ? null : {'client_id': client},
+          query: 'client_id=',
         );
         await Clipboard.setData(ClipboardData(text: url.toString()));
       }, reload: false);
