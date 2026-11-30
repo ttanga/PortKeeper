@@ -29,7 +29,6 @@ void main() {
       password: 'local-ssh-fixture',
       privateKey: '',
       passphrase: '',
-      pinCertificate: true,
       release: '',
       installerSHA256: '',
       progress: (_) {},
