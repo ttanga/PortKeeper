@@ -318,3 +318,10 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
 .sub-nav button.active { color: #93c5fd; border-bottom-color: #60a5fa; font-weight: 650; }
 .sub-nav button:focus-visible { outline: 2px solid #60a5fa; outline-offset: 2px; }
 @media(max-width:700px) { .content > .sub-nav { gap: 2px 14px; padding-top: 8px; } .sub-nav button { padding-inline: 2px; } }
+
+.general-settings-grid { grid-template-columns: repeat(3,minmax(0,1fr)); align-items:start; }
+.general-settings-grid > label:not(.wide) { display:grid; grid-template-rows: minmax(2.6em,auto) 42px auto; align-content:start; align-items:start; min-width:0; }
+.general-settings-grid > label:not(.wide) > span { align-self:end; }
+.general-settings-grid > label:not(.wide) > input { height:42px; }
+.general-settings-grid > label > small { overflow-wrap:anywhere; }
+@media(max-width:700px) { .general-settings-grid { grid-template-columns:1fr; } .general-settings-grid > label:not(.wide) { grid-template-rows:auto 42px auto; } }
