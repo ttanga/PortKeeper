@@ -88,7 +88,7 @@ export function ManualGrants({ api, port, onChange }: { api: API; port: number; 
     <ul>{entries.map(entry => <li key={entry.ip}>
       <code>{entry.ip}</code> · {formatDate(entry.expires_at)} {entry.comment}
       <div className="table-actions"><button className="secondary compact" disabled={busy} onClick={() => void change("renew", entry.ip)}>{t("renew")}</button>
-      <button className="secondary compact" disabled={busy} onClick={() => void change("revoke", entry.ip)}>{t("revoke")}</button></div>
+      <button className="secondary compact danger-text" disabled={busy} onClick={() => void change("revoke", entry.ip)}>{t("revoke")}</button></div>
     </li>)}</ul>
   </div>;
 }
@@ -189,7 +189,7 @@ export function AutomationAdmin({ api, rules, origin, initialPort }: { api: API;
     {active.length === 0 && <p className="muted">{t("no_automation_clients")}</p>}
     {editing && <form className="editor-form" onSubmit={e => { e.preventDefault(); void mutate("save"); }}>
       <label>{t("name")}<input maxLength={120} required value={name} onChange={e => setName(e.target.value)} /></label>
-      {active.find(c => c.id === clientID)?.last_activity && <p>{t("last_request")} {active.find(c => c.id === clientID)?.last_activity} · {active.find(c => c.id === clientID)?.last_ip}</p>}
+      {active.find(c => c.id === clientID)?.last_activity && <p>{t("last_request")} {formatDate(active.find(c => c.id === clientID)?.last_activity ?? "")} · {active.find(c => c.id === clientID)?.last_ip}</p>}
       <fieldset className="allowed-port-picker"><legend>{t("allowed_ports")}</legend>
         <button type="button" className="secondary compact" onClick={() => setPorts(unique.map(p => p.port_id!))}>{t("select_all_ports")}</button>
         <div className="allowed-port-options">{unique.map(rule => <label key={rule.port_id}><input type="checkbox" checked={ports.includes(rule.port_id!)} onChange={() => setPorts(toggle(ports, rule.port_id!))} /> {rule.service_name || rule.port} · TCP {rule.port}</label>)}</div>
@@ -197,7 +197,7 @@ export function AutomationAdmin({ api, rules, origin, initialPort }: { api: API;
       <div className="table-actions">
         <button className="compact" disabled={busy || !registry}>{t("save_client")}</button>
         {clientID && <><button type="button" className="secondary compact" disabled={busy} onClick={() => void mutate("rotate")}>{t("rotate_secret")}</button>
-        <button type="button" className="secondary compact" disabled={busy} onClick={() => void mutate("revoke")}>{t("remove_client")}</button></>}
+        <button type="button" className="secondary compact danger-text" disabled={busy} onClick={() => void mutate("revoke")}>{t("remove_client")}</button></>}
         <button type="button" className="secondary compact" disabled={busy} onClick={() => setEditing(false)}>{t("close")}</button>
       </div>
     </form>}
@@ -343,7 +343,7 @@ export function ServerAdmin({ api }: { api: API }) {
     <section className="server-block"><h3>{t("administrator_devices")}</h3>    {devices.length === 0 && <p className="muted">{t("no_enrolled_devices")}</p>}
     <div className="table-scroll"><table className="data-table"><thead><tr><th>{t("name")}</th><th>{t("time")}</th><th>{t("actions")}</th></tr></thead><tbody>{devices.map(device => <tr key={device.id}>
       <td><strong>{device.name}</strong><details><summary>ID</summary><code>{device.id}</code></details></td><td>{formatDate(device.created_at)}</td><td className="device-actions">{device.revoked ? "· " + t("revoked") :
-        <><button className="secondary compact" disabled={busy} onClick={() => { const name = window.prompt(t("device_name"), device.name)?.trim(); if (name && name !== device.name) void run(async () => { await api(v2 + "/devices/" + device.id, { method: "PUT", body: JSON.stringify({ name }) }); await refresh(); }); }}>{t("rename_device")}</button><button className="secondary compact" disabled={busy} onClick={() => {
+        <><button className="secondary compact" disabled={busy} onClick={() => { const name = window.prompt(t("device_name"), device.name)?.trim(); if (name && name !== device.name) void run(async () => { await api(v2 + "/devices/" + device.id, { method: "PUT", body: JSON.stringify({ name }) }); await refresh(); }); }}>{t("rename_device")}</button><button className="secondary compact danger-text" disabled={busy} onClick={() => {
           if (window.confirm(t("revoke_this_device_s_signed_api_access"))) void run(async () => {
             await api(v2 + "/devices/" + device.id, { method: "DELETE" });
             await refresh();
