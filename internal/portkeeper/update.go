@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 )
 
 const updateRoot = "/var/lib/portkeeper-update"
@@ -21,6 +22,7 @@ type updateStatus struct {
 	Message   string `json:"message,omitempty"`
 	Notes     string `json:"notes,omitempty"`
 	Time      string `json:"time,omitempty"`
+	LastChecked string `json:"last_checked,omitempty"`
 }
 
 func readUpdateStatus(root string) (updateStatus, error) {
@@ -61,8 +63,11 @@ func serveUpdate(w http.ResponseWriter, r *http.Request, action, root string) {
 			if _, err := os.Stat(requestPath); err == nil {
 				status.Phase = "queued"
 			}
-			if status.Installed == "" {
-				status.Installed = BuildVersion
+			status.Installed = BuildVersion
+			if checked, err := os.ReadFile(filepath.Join(root, "status", "last-successful-check")); err == nil {
+				status.LastChecked = strings.TrimSpace(string(checked))
+			} else if status.Phase == "current" || status.Phase == "available" || status.Phase == "succeeded" {
+				status.LastChecked = status.Time
 			}
 			writeAdminJSON(w, http.StatusOK, status)
 		case "history":
@@ -72,7 +77,12 @@ func serveUpdate(w http.ResponseWriter, r *http.Request, action, root string) {
 				v2Error(w, http.StatusServiceUnavailable, "update_history_unavailable")
 				return
 			}
-			writeAdminJSON(w, http.StatusOK, map[string]any{"entries": append([]updateStatus{}, history...)})
+			installed := make([]updateStatus, 0, 10)
+			for _, entry := range history {
+				if entry.Phase == "succeeded" { installed = append(installed, entry) }
+			}
+			if len(installed) > 10 { installed = installed[len(installed)-10:] }
+			writeAdminJSON(w, http.StatusOK, map[string]any{"entries": installed})
 		default:
 			v2Error(w, http.StatusNotFound, "unknown_endpoint")
 		}
