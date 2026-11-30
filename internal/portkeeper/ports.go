@@ -49,28 +49,12 @@ func normalizePortIdentity(cfg *Config) error {
 		if previous, exists := byID[rule.PortID]; exists && previous != rule.Port {
 			return fmt.Errorf("port ID must identify a single TCP port")
 		}
-		if rule.LegacyMode == "" {
-			if rule.GUID == "" {
-				rule.LegacyMode = "disabled"
-			} else {
-				rule.LegacyMode = "optional"
-			}
+		// Migrate old disabled aliases without reactivating their credentials.
+		if rule.LegacyMode == "disabled" {
+			rule.GUID = ""
 		}
-		switch rule.LegacyMode {
-		case "disabled", "optional", "required":
-		default:
-			return fmt.Errorf("invalid legacy mode")
-		}
-		seen := make(map[string]bool)
-		if len(rule.LegacyClients) > 512 {
-			return fmt.Errorf("legacy client allowlist is too large")
-		}
-		for _, id := range rule.LegacyClients {
-			if !safeID.MatchString(id) || seen[id] {
-				return fmt.Errorf("invalid or duplicate legacy client ID")
-			}
-			seen[id] = true
-		}
+		rule.LegacyMode = ""
+		rule.LegacyClients = nil
 		byID[rule.PortID] = rule.Port
 	}
 	return nil
