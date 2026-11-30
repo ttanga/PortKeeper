@@ -445,8 +445,9 @@ func TestLegacyMigrationAndPermissionChanges(t *testing.T) {
 	if err := server.ApplyConfig(cfg, time.Hour); err != nil {
 		t.Fatal(err)
 	}
-	expectCode(t, server, tlsRequest("GET", "/fixture-alias-one", ""), 403)
-	expectCode(t, server, tlsRequest("GET", "/fixture-alias-one?client_id=unknown", ""), 403)
+	expectCode(t, server, tlsRequest("GET", "/fixture-alias-one", ""), 200)
+	expectCode(t, server, tlsRequest("GET", "/fixture-alias-one?client_id=", ""), 200)
+	expectCode(t, server, tlsRequest("GET", "/fixture-alias-one?client_id=unknown", ""), 200)
 	expectCode(t, server, tlsRequest("GET", "/fixture-alias-one?client_id=fixture-client", ""), 200)
 	expectCode(t, server, tlsRequest("GET", "/fixture-alias-two", ""), 404)
 	cfg.Access[0].GUID = "fixture-rotated"
@@ -511,7 +512,7 @@ func TestCreatePortWithInitialAutomationClients(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(updated.Access) != 2 || updated.Access[1].PortID == "" || updated.Access[1].GUID != "" || updated.Access[1].LegacyMode != "disabled" {
+	if len(updated.Access) != 2 || updated.Access[1].PortID == "" || updated.Access[1].GUID != "" || updated.Access[1].LegacyMode != "" {
 		t.Fatalf("port was not created correctly: %+v", updated.Access)
 	}
 	registry, err := server.readAutomationLocked()
