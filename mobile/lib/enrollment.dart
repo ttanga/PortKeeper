@@ -314,7 +314,7 @@ Future<ServerProfile> enroll({
         timeout: const Duration(minutes: 15),
         onProgress: progress,
       );
-      final outputLines = installOutput.split('\\n');
+      final outputLines = installOutput.split('\n');
       final metadataLine = outputLines.where((line) => line.startsWith('PK_RESULT:')).lastOrNull;
       final cliLine = outputLines.where((line) => line.startsWith('PK_CLI:')).lastOrNull;
       if (metadataLine == null || cliLine == null) {
