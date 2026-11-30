@@ -33,12 +33,12 @@ updater_status() {
   chmod 0644 "$status/.current"
   mv -fT "$status/.current" "$status/current.json"
   case "$phase" in
-    current|available|succeeded|failed|rolled_back)
+    succeeded)
       local next=$status/.history
       {
         printf '['
         if [[ -s "$status/history.json" ]]; then
-          prior=$(sed '1d;$d' "$status/history.json" | tail -n 20 | sed 's/,$//')
+          prior=$(sed '1d;$d' "$status/history.json" | grep -F '"phase":"succeeded"' | tail -n 9 || true | sed 's/,$//')
           while IFS= read -r line; do
             [[ -z "$line" ]] || printf '\n%s,' "$line"
           done <<< "$prior"
@@ -128,7 +128,7 @@ if [[ ! -e "$incoming" && ! -L "$incoming" ]]; then
   last=0
   if [[ -f "$job/last-check" ]]; then read -r last < "$job/last-check" || last=0; fi
   [[ "$last" =~ ^[0-9]{1,12}$ ]] || last=0
-  if [[ -z "$installed" ]] || (( now >= last && now - last < 3600 )); then exit 0; fi
+  if [[ -z "$installed" ]] || (( now >= last && now - last < 300 )); then exit 0; fi
   intent=check
   updater_status checking 'Fetching and verifying the stable release manifest.'
 else
@@ -143,7 +143,6 @@ fi
 IFS= read -r intent < "$job/request"
 rm -f "$job/request"
 fi
-printf '%s\n' "$(date +%s)" > "$job/last-check"
 if [[ $intent != check && ! $intent =~ ^start\ v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   updater_status failed 'Malformed update request.'
   exit 1
@@ -187,6 +186,10 @@ if [[ -n "$notes_hash" ]]; then
   (cd "$scratch" && printf '%s  release-notes.txt\n' "$notes_hash" | sha256sum -c --strict -)
   notes=$(LC_ALL=C tr -cd '\12\40-\176' < "$scratch/release-notes.txt")
 fi
+printf '%s\n' "$(date +%s)" > "$job/last-check"
+printf '%s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" > "$status/.last-successful-check"
+chmod 0644 "$status/.last-successful-check"
+mv -fT "$status/.last-successful-check" "$status/last-successful-check"
 if [[ "$available" == "$installed" || "$(printf '%s\n' "$installed" "$available" | sort -V | tail -1)" != "$available" ]]; then
   updater_status current 'The installed version already meets or exceeds the stable release.'
   exit
