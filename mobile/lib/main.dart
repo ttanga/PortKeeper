@@ -519,6 +519,20 @@ class _HomeState extends State<Home> {
                       children: [
                         if (profiles.isEmpty)
                           const Text('Enroll a PortKeeper server to begin.'),
+                        FilledButton.icon(
+                          onPressed: onboarding != null
+                              ? null
+                              : () => add(false),
+                          icon: const Icon(Icons.add),
+                          label: const Text('Enroll existing server'),
+                        ),
+                        OutlinedButton(
+                          onPressed: onboarding != null
+                              ? null
+                              : () => add(true),
+                          child: const Text('Install on a new server'),
+                        ),
+                        const SizedBox(height: 12),
                         for (final p in profiles)
                           ProfileTile(
                             key: ValueKey(p.alias),
@@ -535,19 +549,6 @@ class _HomeState extends State<Home> {
                                 ? null
                                 : () => remove(p),
                           ),
-                        FilledButton.icon(
-                          onPressed: onboarding != null
-                              ? null
-                              : () => add(false),
-                          icon: const Icon(Icons.add),
-                          label: const Text('Enroll existing server'),
-                        ),
-                        OutlinedButton(
-                          onPressed: onboarding != null
-                              ? null
-                              : () => add(true),
-                          child: const Text('Install on a new server'),
-                        ),
                       ],
                     )
                   : ServerView(
@@ -647,36 +648,6 @@ class _ProfileTileState extends State<ProfileTile> {
           enabled: widget.onRemove != null,
           onSelected: (action) {
             switch (action) {
-              case 'refresh':
-                setState(() => status = checkStatus());
-              case 'diagnostics':
-                final profile = widget.profile;
-                final details = [
-                  'Admin HTTPS ${profile.origin}',
-                  profile.certificate == null
-                      ? 'Trust platform certificate authorities'
-                      : 'Trust the certificate verified over SSH',
-                  'Server ID ${profile.serverID}',
-                  'Device ID ${profile.deviceID}',
-                  if (info?['server_time'] case final String time)
-                    'Server time ${formatMobileDate(time)}',
-                  if (result.error case final Object error) displayError(error),
-                  if (info?['update_error'] case final String error)
-                    'Updater $error',
-                ];
-                showDialog<void>(
-                  context: context,
-                  builder: (context) => AlertDialog(
-                    title: const Text('Server diagnostics'),
-                    content: SelectableText(details.join('\n')),
-                    actions: [
-                      TextButton(
-                        onPressed: () => Navigator.pop(context),
-                        child: const Text('Close'),
-                      ),
-                    ],
-                  ),
-                );
               case 'update':
                 Navigator.push(
                   context,
@@ -687,26 +658,20 @@ class _ProfileTileState extends State<ProfileTile> {
                   if (mounted) setState(() => status = checkStatus());
                 });
               case 'reenroll':
-                widget.onReenroll?.call();
+                if (denied) {
+                  widget.onReenroll?.call();
+                }
               case 'remove':
                 widget.onRemove?.call();
             }
           },
           itemBuilder: (_) => [
-            const PopupMenuItem(
-              value: 'refresh',
-              child: Text('Check server status'),
-            ),
-            const PopupMenuItem(
-              value: 'diagnostics',
-              child: Text('Diagnostics'),
-            ),
             if (updater)
               const PopupMenuItem(
                 value: 'update',
                 child: Text('Server update'),
               ),
-            if (widget.onReenroll != null)
+            if (denied && widget.onReenroll != null)
               const PopupMenuItem(value: 'reenroll', child: Text('Re-enroll via SSH')),
             const PopupMenuItem(value: 'remove', child: Text('Remove profile')),
           ],
