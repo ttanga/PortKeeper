@@ -294,7 +294,8 @@ export function ServerAdmin({ api }: { api: API }) {
 
   const [updateAction, setUpdateAction] = useState<"check" | "install" | "">("");
   const updateBusy = ["queued", "checking", "installing", "recovering"].includes(update?.phase ?? "");
-  const installing = updateAction === "install" || ["installing", "recovering"].includes(update?.phase ?? "");
+  const [queuedInstall, setQueuedInstall] = useState(false);
+  const installing = updateAction === "install" || (queuedInstall && update?.phase === "queued") || ["installing", "recovering"].includes(update?.phase ?? "");
   const checking = !installing && (updateAction === "check" || ["queued", "checking"].includes(update?.phase ?? ""));
   useEffect(() => {
     if (!capabilities.includes("updater") || busy || updateAction) return;
@@ -305,7 +306,14 @@ export function ServerAdmin({ api }: { api: API }) {
       pending = true;
       try {
         const status = await (await api(v2 + "/update/status")).json() as Update;
-        if (active) setUpdate(status);
+        if (active) {
+          setUpdate(status);
+          if (status.phase !== "queued") setQueuedInstall(false);
+          if (!["queued", "checking", "installing", "recovering"].includes(status.phase)) {
+            const recent = await (await api(v2 + "/update/history")).json() as { entries: Update[] };
+            if (active) setHistory(recent.entries);
+          }
+        }
       } catch { /* Retry on next tick. */ }
       finally { pending = false; }
     };
@@ -317,6 +325,7 @@ export function ServerAdmin({ api }: { api: API }) {
     setUpdateAction(install ? "install" : "check");
     try {
       await api(v2 + "/update/" + (install ? "start" : "check"), { method: "POST" });
+      setQueuedInstall(install);
       setUpdate(previous => previous && { ...previous, phase: "queued" });
     } finally { setUpdateAction(""); }
   }
