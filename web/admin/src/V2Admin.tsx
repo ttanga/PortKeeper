@@ -18,7 +18,7 @@ type Grant = { ip: string; expires_at: string; comment?: string };
 type Client = { id: string; name: string; ports: string[]; revoked: boolean; last_activity?: string; last_ip?: string };
 type Clients = { revision: number; clients: Client[] };
 type Issued = { id: string; ports: string[]; secret: string };
-type Audit = { time: string; method: string; actor?: string; verified: boolean; port?: number; source_ip?: string; target_ip?: string; result: string; reason?: string };
+type Audit = { time: string; method: string; actor?: string; actor_name?: string; verified: boolean; port?: number; source_ip?: string; target_ip?: string; result: string; reason?: string };
 
 const v2 = "/api/v2/browser";
 const json = (method: string, body: unknown): RequestInit => ({ method, body: JSON.stringify(body) });
@@ -262,7 +262,7 @@ export function AuditAdmin({ api }: { api: API }) {
       <div><button>{t("filter")}</button></div>
     </form>
     {error && <p role="alert" className="error">{error}</p>}
-    <div className="table-scroll"><table className="data-table"><thead><tr><th>{t("time")}</th><th>{t("method")}</th><th>{t("client")}</th><th>{t("source_ip")}</th><th>{t("target_ip_address")}</th><th>TCP</th><th>{t("result")}</th></tr></thead><tbody>{events.map((event, i) => <tr key={i}><td>{formatDate(event.time)}</td><td>{event.method}</td><td>{event.actor || "—"}{event.actor && !event.verified ? t("unverified") : ""}</td><td>{event.source_ip}</td><td>{event.target_ip}</td><td>{event.port || "—"}</td><td>{event.result} {event.reason}</td></tr>)}</tbody></table></div>
+    <div className="table-scroll"><table className="data-table"><thead><tr><th>{t("time")}</th><th>{t("method")}</th><th>{t("client")}</th><th>{t("source_ip")}</th><th>{t("target_ip_address")}</th><th>TCP</th><th>{t("result")}</th></tr></thead><tbody>{events.map((event, i) => <tr key={i}><td>{formatDate(event.time)}</td><td>{event.method}</td><td>{event.actor_name || event.actor || "—"}{event.actor && !event.verified ? t("unverified") : ""}</td><td>{event.source_ip}</td><td>{event.target_ip}</td><td>{event.port || "—"}</td><td>{event.result} {event.reason}</td></tr>)}</tbody></table></div>
     {before && <button className="secondary" onClick={() => void search(before)}>{t("older_events")}</button>}
   </section>;
 }
