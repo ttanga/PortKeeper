@@ -207,5 +207,18 @@ export default {
   "duration_hours": "Срок в часах",
   "invalid_duration": "Укажите срок от 1 часа до 365 дней",
   "renew_for_24_hours": "Продлить на 24 ч",
-  "expires_at": "Действует до"
+  "expires_at": "Действует до",
+  "use_tls": "Использовать TLS",
+  "tls_restart_help": "Изменение режима HTTP/HTTPS требует ручного перезапуска: sudo systemctl restart portkeeper. Перед отключением TLS настройте Nginx и ограничьте прямой HTTP-доступ.",
+  "export_tab_credentials": "Учётные данные",
+  "export_tab_all": "Все порты",
+  "export_tab_port": "Один порт",
+  "export_tab_command": "Команда curl",
+  "export_help_credentials": "Общие учётные данные клиента. URL передаётся отдельно.",
+  "export_help_all": "Конфиг для всех разрешённых на момент экспорта портов.",
+  "export_help_port": "Конфиг для выбранного порта.",
+  "export_help_command": "Команда содержит секрет. Не сохраняйте её в истории shell; предпочтительнее конфиг.",
+  "export_file_permissions": "Переместите скачанный файл в домашний каталог и ограничьте права перед запуском:",
+  "copy_usage": "Копировать инструкцию",
+  "copy": "Копировать"
 };
