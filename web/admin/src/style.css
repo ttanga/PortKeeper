@@ -169,3 +169,21 @@ select { font: inherit; padding: .5rem; max-width: 100% }
   .guid-cell > .guid-warning, .guid-cell > button { grid-column: 2; }
   .guid-cell > button { justify-self: start; }
 }
+
+/* Shared administration controls and data tables */
+.topbar { padding-inline: max(24px, calc((100vw - 1392px)/2)); }
+select { appearance: none; color-scheme: dark; font: inherit; color: #e7edf7; background: #0d1728 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Cpath d='m4 6 4 4 4-4' fill='none' stroke='%239db1cc' stroke-width='1.5'/%3E%3C/svg%3E") no-repeat right 10px center; border: 1px solid #30425c; border-radius: 8px; padding: 10px 34px 10px 12px; width: 100%; min-width: 0; }
+select:focus-visible { outline: 2px solid #60a5fa; outline-offset: 2px; }
+input[type=checkbox] { width: 17px; height: 17px; accent-color: #3b82f6; flex-shrink: 0; }
+.data-table { width: 100%; border-collapse: collapse; text-align: left; font-size: 13px; }
+.data-table th { background: #15233a; color: #9db1cc; font-size: 12px; padding: 12px; white-space: nowrap; }
+.data-table td { border-top: 1px solid #263852; padding: 10px 12px; vertical-align: middle; overflow-wrap: anywhere; }
+.editor-form { display: grid; gap: 12px; padding: 16px; margin-top: 16px; background: #0d1728; border: 1px solid #30425c; border-radius: 10px; }
+.editor-form label, .panel > label { display: grid; gap: 7px; font-size: 13px; color: #aab9ce; }
+.editor-form fieldset label { display: flex; }
+.update-progress { display: flex; align-items: center; gap: 12px; padding: 12px 0; color: #a9bbd3; }
+.update-progress .loader { width: 20px; height: 20px; flex-shrink: 0; }
+.guid-settings { margin-top: 6px; font-size: 12px; color: #aab9ce; }
+.guid-settings summary { cursor: pointer; }
+.guid-settings label { display: grid; gap: 5px; margin-top: 8px; }
+@media(max-width:700px) { .topbar { padding-inline: 14px; } .data-table { min-width: 560px; } .panel > .table-scroll { overflow-x: auto; } .panel > .table-scroll:has(.access-table) { overflow: visible; } .guid-settings { grid-column: 2; } }
