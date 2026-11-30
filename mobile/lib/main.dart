@@ -1641,148 +1641,133 @@ class _RegistryPageState extends State<RegistryPage> {
     }
   }
 
+  Future<void> editPermissions({Json? client, String? portID}) async {
+    if (busy || registry['revision'] == null) return;
+    final editingPort = portID != null;
+    final available = editingPort ? clients : widget.ports;
+    final itemKey = editingPort ? 'id' : 'port_id';
+    final draft = editingPort
+        ? <String>{for (final item in clients) if ((item['ports'] as List).contains(portID)) item['id'] as String}
+        : (client?['ports'] as List? ?? []).cast<String>().toSet();
+    var draftName = client?['name'] as String? ?? '';
+    final saved = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(builder: (context) => StatefulBuilder(
+        builder: (context, update) => Scaffold(
+          appBar: AppBar(title: Text(editingPort ? 'Edit clients' : client == null ? 'Add client' : 'Edit client')),
+          body: SafeArea(child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              if (!editingPort)
+                TextFormField(
+                  initialValue: draftName,
+                  maxLength: 120,
+                  decoration: const InputDecoration(labelText: 'Client name'),
+                  onChanged: (value) => update(() => draftName = value),
+                ),
+              Text(editingPort ? 'Allowed clients' : 'Allowed ports'),
+              TextButton(
+                onPressed: () => update(() => draft.addAll(available.map((item) => item[itemKey] as String))),
+                child: const Text('Select all'),
+              ),
+              for (final item in available)
+                CheckboxListTile(
+                  title: Text(editingPort ? item['name'] as String : '${item['service_name'] ?? ''} · TCP ${item['port']}'),
+                  value: draft.contains(item[itemKey]),
+                  onChanged: (value) => update(() {
+                    final id = item[itemKey] as String;
+                    if (value == true) { draft.add(id); } else { draft.remove(id); }
+                  }),
+                ),
+              FilledButton(
+                onPressed: editingPort || draftName.trim().isNotEmpty ? () => Navigator.pop(context, true) : null,
+                child: const Text('Save'),
+              ),
+              TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+            ],
+          )),
+        ),
+      )),
+    );
+    if (saved != true || !mounted) return;
+    setState(() {
+      if (editingPort) {
+        pickPort(portID);
+      } else {
+        pick(client);
+        name.text = draftName.trim();
+      }
+      checked = draft;
+    });
+    await change('save');
+  }
+
   @override
-  Widget build(BuildContext context) {
-    final available = byPort ? clients : widget.ports;
-    final itemKey = byPort ? 'id' : 'port_id';
-    return Scaffold(
-      appBar: AppBar(title: const Text('Automation clients')),
-      body: SafeArea(
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Automation clients')),
+    body: SafeArea(
+      child: RefreshIndicator(
+        onRefresh: () async { if (!busy) await load(); },
         child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.all(16),
           children: [
             if (busy) const LinearProgressIndicator(),
             if (error != null)
-              Text(
-                error!,
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
-              ),
+              Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
             SegmentedButton<bool>(
               segments: const [ButtonSegment(value: false, label: Text('Clients')), ButtonSegment(value: true, label: Text('By port'))],
               selected: {byPort},
-              onSelectionChanged: busy ? null : (values) => setState(() {
-                byPort = values.single;
-                if (byPort) { pickPort(port); } else { pick(selected); }
-              }),
+              onSelectionChanged: busy ? null : (values) => setState(() => byPort = values.single),
             ),
-            if (byPort)
-              DropdownButton<String>(
-                isExpanded: true,
-                hint: const Text('Choose port'),
-                value: port,
-                items: [
-                  for (final p in widget.ports)
-                    DropdownMenuItem(
-                      value: p['port_id'] as String,
-                      child: Text(
-                        '${p['service_name'] ?? ''} · TCP ${p['port']}',
-                      ),
-                    ),
-                ],
-                onChanged: busy ? null : (id) => setState(() => pickPort(id)),
-              )
-            else ...[
-              DropdownButton<String>(
-                isExpanded: true,
-                value: selected?['id'] as String? ?? '',
-                items: [
-                  const DropdownMenuItem(
-                    value: '',
-                    child: Text('New automation client'),
+            if (!byPort) ...[
+              Row(children: [
+                const Expanded(child: Text('Clients')),
+                IconButton(tooltip: 'Add client', onPressed: busy ? null : () => editPermissions(), icon: const Icon(Icons.add)),
+              ]),
+              if (clients.isEmpty && !busy) const Text('No automation clients'),
+              for (final client in clients)
+                Card(child: ListTile(
+                  title: Text(client['name'] as String),
+                  subtitle: Text('${(client['ports'] as List? ?? []).length} allowed ports'
+                    '${client['last_activity'] == null ? '' : '\nLast activity ${formatMobileDate(client['last_activity'])}'}'),
+                  onTap: busy ? null : () => editPermissions(client: client),
+                  trailing: PopupMenuButton<String>(
+                    enabled: !busy,
+                    itemBuilder: (_) => const [
+                      PopupMenuItem(value: 'edit', child: Text('Edit')),
+                      PopupMenuItem(value: 'rotate', child: Text('Rotate secret')),
+                      PopupMenuItem(value: 'revoke', child: Text('Revoke')),
+                    ],
+                    onSelected: (action) async {
+                      if (action == 'edit') {
+                        await editPermissions(client: client);
+                      } else {
+                        pick(client);
+                        await change(action);
+                      }
+                    },
                   ),
-                  for (final client in clients)
-                    DropdownMenuItem(
-                      value: client['id'] as String,
-                      child: Text(client['name'] as String),
-                    ),
-                ],
-                onChanged: busy
-                    ? null
-                    : (id) => setState(
-                        () => pick(
-                          clients.where((c) => c['id'] == id).firstOrNull,
-                        ),
-                      ),
-              ),
-              TextField(
-                controller: name,
-                maxLength: 120,
-                decoration: const InputDecoration(labelText: 'Client name'),
-              ),
-              if (selected != null) ...[
-                SelectableText('Client ID ${selected!['id']}'),
-                if (selected!['last_activity'] != null)
-                  Text(
-                    'Last activity ${formatMobileDate(selected!['last_activity'])} · ${selected!['last_ip']}',
+                )),
+            ] else ...[
+              const SizedBox(height: 12),
+              for (final p in widget.ports)
+                Card(child: ListTile(
+                  title: Text('${p['service_name'] ?? ''} · TCP ${p['port']}'),
+                  subtitle: Text('${clients.where((item) => (item['ports'] as List).contains(p['port_id'])).length} allowed clients'),
+                  onTap: busy ? null : () => editPermissions(portID: p['port_id'] as String),
+                  trailing: PopupMenuButton<String>(
+                    enabled: !busy,
+                    itemBuilder: (_) => const [PopupMenuItem(value: 'edit', child: Text('Edit clients'))],
+                    onSelected: (_) => editPermissions(portID: p['port_id'] as String),
                   ),
-              ],
+                )),
             ],
-            if (!byPort || port != null) ...[
-              OutlinedButton(
-                onPressed: busy
-                    ? null
-                    : () => setState(() {
-                        checked = available
-                            .map((item) => item[itemKey] as String)
-                            .toSet();
-                      }),
-                child: Text(
-                  byPort
-                      ? 'Add all current active clients'
-                      : 'Add all current ports',
-                ),
-              ),
-              for (final item in available)
-                CheckboxListTile(
-                  title: Text(
-                    byPort
-                        ? item['name'] as String
-                        : '${item['service_name'] ?? ''} · TCP ${item['port']}',
-                  ),
-                  value: checked.contains(item[itemKey]),
-                  onChanged: busy
-                      ? null
-                      : (value) => setState(() {
-                          final id = item[itemKey] as String;
-                          if (value == true) {
-                            checked.add(id);
-                          } else {
-                            checked.remove(id);
-                          }
-                        }),
-                ),
-              FilledButton(
-                onPressed: busy ? null : () => change('save'),
-                child: const Text('Save'),
-              ),
-              if (!byPort && selected != null)
-                Wrap(
-                  spacing: 8,
-                  children: [
-                    OutlinedButton(
-                      onPressed: busy ? null : () => change('rotate'),
-                      child: const Text('Rotate secret'),
-                    ),
-                    OutlinedButton(
-                      onPressed: busy ? null : () => change('revoke'),
-                      child: const Text('Revoke'),
-                    ),
-                  ],
-                ),
-            ],
-            OutlinedButton(
-              onPressed: busy ? null : () async {
-                if (await confirm(context, 'Reload permissions?', 'Discard unsaved changes and reload permissions from the server?') && mounted) {
-                  await load();
-                }
-              },
-              child: const Text('Reload permissions'),
-            ),
           ],
         ),
       ),
-    );
-  }
+    ),
+  );
 }
 
 class CredentialDialog extends StatefulWidget {
