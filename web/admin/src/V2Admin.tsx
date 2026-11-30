@@ -212,9 +212,7 @@ export function AutomationAdmin({ api, rules, origin, initialPort }: { api: API;
       <button className="secondary compact" onClick={() => setIssued(undefined)}>{t("hide_secret")}</button>
     </section>}
     <details className="port-permissions" open={Boolean(portID)}><summary>{t("permissions_by_port")}</summary>
-    <label>{t("port")}<select value={portID} onChange={e => selectPort(e.target.value)}>
-      <option value="">{t("choose_a_port")}</option>{unique.map(p => <option key={p.port_id} value={p.port_id}>{p.service_name || p.port} · TCP {p.port}</option>)}
-    </select></label>
+    <div className="styled-port-picker"><label>{t("port")}</label><details><summary>{portID ? unique.find(p => p.port_id === portID)?.service_name || portID : t("choose_a_port")}</summary><div className="styled-port-options">{unique.map(p => <button type="button" key={p.port_id} className="secondary compact" aria-pressed={portID === p.port_id} onClick={e => { selectPort(p.port_id!); e.currentTarget.closest("details")?.removeAttribute("open"); }}>{p.service_name || p.port} · TCP {p.port}</button>)}</div></details></div>
     {portID && <fieldset><legend>{t("allowed_clients")}</legend>
       <button className="secondary compact" onClick={() => setPortClients(active.map(c => c.id))}>{t("select_all_clients")}</button>
       {active.map(c => <label key={c.id}><input type="checkbox" checked={portClients.includes(c.id)} onChange={() => setPortClients(toggle(portClients, c.id))} /> {c.name}</label>)}
