@@ -279,6 +279,7 @@ class PortKeeperApi {
         .timeout(requestTimeout);
     request.followRedirects = false;
     request.headers.set(HttpHeaders.acceptHeader, 'application/json');
+    request.headers.set(HttpHeaders.userAgentHeader, 'PortKeeper (${Platform.operatingSystem}; ${Platform.operatingSystemVersion.replaceAll(RegExp(r"[\r\n]"), " ")})');
     headers.forEach(
       (key, value) => request.headers.set('X-PortKeeper-$key', value),
     );
