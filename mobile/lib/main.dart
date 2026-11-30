@@ -207,6 +207,7 @@ class _EnrollmentDialogState extends State<EnrollmentDialog> {
   }
   bool useKey = false;
   bool showPassword = false;
+  bool showKeyPassphrase = false;
   bool pickingKey = false;
   String? keyFileError;
 
@@ -311,7 +312,11 @@ class _EnrollmentDialogState extends State<EnrollmentDialog> {
           ),
           if (keyFileError != null)
             Text(keyFileError!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
-          field(8, 'Key passphrase (optional)', secret: true),
+          field(8, 'Key passphrase (optional)', secret: !showKeyPassphrase, suffix: IconButton(
+            tooltip: showKeyPassphrase ? 'Hide passphrase' : 'Show passphrase',
+            icon: Icon(showKeyPassphrase ? Icons.visibility_off : Icons.visibility),
+            onPressed: () => setState(() => showKeyPassphrase = !showKeyPassphrase),
+          )),
         ],
         const SizedBox(height: 16),
         field(1, 'PortKeeper HTTPS address',
