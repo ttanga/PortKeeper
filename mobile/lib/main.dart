@@ -256,11 +256,44 @@ class _HomeState extends State<Home> {
   String? onboarding;
   bool loading = true;
   int tab = 0;
+  final notifiedUpdates = <String>{};
+  Timer? updateTimer;
+  bool inspectingUpdates = false;
+
+  Future<void> inspectUpdates() async {
+    if (!mounted || inspectingUpdates || onboarding != null || profiles.isEmpty) return;
+    inspectingUpdates = true;
+    try {
+      final available = <ServerProfile, String>{};
+      await Future.wait(profiles.map((profile) async {
+        try {
+          final info = await PortKeeperApi(profile).call('GET', 'info');
+          final update = info['update'];
+          if (update is Map && update['phase'] == 'available' && update['available'] is String) {
+            final version = update['available'] as String;
+            if (!notifiedUpdates.contains('${profile.alias}:$version')) available[profile] = version;
+          }
+        } catch (_) { /* Offline servers do not block discovery. */ }
+      }));
+      if (!mounted || available.isEmpty || ModalRoute.of(context)?.isCurrent != true) return;
+      for (final entry in available.entries) { notifiedUpdates.add('${entry.key.alias}:${entry.value}'); }
+      final chosen = await showDialog<ServerProfile>(context: context, builder: (context) => AlertDialog(
+        title: const Text('PortKeeper update available'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [for (final entry in available.entries) ListTile(title: Text(entry.key.label), subtitle: Text(entry.value), onTap: () => Navigator.pop(context, entry.key))]),
+        actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Later'))],
+      ));
+      if (mounted && chosen != null) await Navigator.push(context, MaterialPageRoute<void>(builder: (_) => ManagementPage(PortKeeperApi(chosen), 'update')));
+    } finally { inspectingUpdates = false; }
+  }
+
+  @override
+  void dispose() { updateTimer?.cancel(); super.dispose(); }
 
   @override
   void initState() {
     super.initState();
-    unawaited(reload());
+    unawaited(reload().then((_) => inspectUpdates()));
+    updateTimer = Timer.periodic(const Duration(seconds: 30), (_) => unawaited(inspectUpdates()));
   }
 
   Future<void> reload() async {
@@ -1905,12 +1938,22 @@ class _ManagementPageState extends State<ManagementPage> {
   String? error;
   bool busy = true;
   bool updating = false;
+  Timer? statusTimer;
+  bool polling = false;
+  bool get updateBusy => {'queued', 'checking', 'installing', 'recovering'}.contains(data['phase']);
+  @override
+  void dispose() { statusTimer?.cancel(); super.dispose(); }
   Map<String, String> filters = {};
 
   @override
   void initState() {
     super.initState();
     unawaited(load());
+    if (widget.section == 'update') statusTimer = Timer.periodic(const Duration(seconds: 3), (_) async {
+      if (!mounted || busy || polling) return;
+      polling = true;
+      try { await load(quiet: true); } finally { polling = false; }
+    });
   }
 
   Future<void> load({String? cursor, bool quiet = false}) async {
@@ -2056,7 +2099,7 @@ class _ManagementPageState extends State<ManagementPage> {
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          if (busy) const LinearProgressIndicator(),
+          if (busy && widget.section != 'update') const LinearProgressIndicator(),
           if (error != null)
             Text(
               error!,
@@ -2108,11 +2151,11 @@ class _ManagementPageState extends State<ManagementPage> {
             if (data['phase'] case final String phase) Text('Status: $phase'),
             if (data['message'] case final String message) Text(message),
             if (data['notes'] case final String notes) Text(notes),
-            if (updating)
-              const Text('Waiting for the server to report progress.'),
             OutlinedButton(
-              onPressed: busy ? null : () => update(false),
-              child: const Text('Check for update'),
+              onPressed: busy || updateBusy || data.isEmpty ? null : () => update(false),
+              child: {'queued', 'checking'}.contains(data['phase']) || updating && !{'installing', 'recovering'}.contains(data['phase'])
+                  ? const Row(mainAxisSize: MainAxisSize.min, children: [SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)), SizedBox(width: 8), Text('Checking for updates…')])
+                  : const Text('Check for update'),
             ),
             FilledButton(
               onPressed: busy || data['phase'] != 'available'
