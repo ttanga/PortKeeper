@@ -240,7 +240,7 @@ class _EnrollmentDialogState extends State<EnrollmentDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: Text(widget.install ? 'Install and enroll' : 'Enroll existing server'),
+    title: Text(widget.previous == null ? 'Add server' : 'Re-enroll server'),
     scrollable: true,
     content: Column(
       mainAxisSize: MainAxisSize.min,
@@ -601,19 +601,14 @@ class _HomeState extends State<Home> {
                       padding: const EdgeInsets.all(16),
                       children: [
                         if (profiles.isEmpty)
-                          const Text('Enroll a PortKeeper server to begin.'),
-                        FilledButton.icon(
-                          onPressed: onboarding != null
-                              ? null
-                              : () => add(false),
-                          icon: const Icon(Icons.add),
-                          label: const Text('Enroll existing server'),
-                        ),
-                        OutlinedButton(
-                          onPressed: onboarding != null
-                              ? null
-                              : () => add(true),
-                          child: const Text('Install on a new server'),
+                          const Text('Add a server to begin.'),
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: IconButton(
+                            tooltip: 'Add server',
+                            onPressed: onboarding != null ? null : () => add(true),
+                            icon: const Icon(Icons.add),
+                          ),
                         ),
                         const SizedBox(height: 12),
                         for (final p in profiles)
