@@ -464,7 +464,11 @@ class _HomeState extends State<Home> {
     final profile = selected;
     return Scaffold(
       appBar: AppBar(
-        title: Text(tab == 1 ? 'Servers' : 'PortKeeper'),
+        title: Row(children: [
+          Container(width: 30, height: 30, decoration: BoxDecoration(color: const Color(0xff0b1220), borderRadius: BorderRadius.circular(7)), child: const Icon(Icons.shield, color: Color(0xff60a5fa), size: 23)),
+          const SizedBox(width: 8),
+          Flexible(child: Text(tab == 1 ? 'Servers' : 'PortKeeper', overflow: TextOverflow.ellipsis)),
+        ]),
         actions: [
           if (profiles.isNotEmpty && tab != 1)
             SizedBox(
@@ -809,19 +813,6 @@ class _ServerViewState extends State<ServerView> {
     }
     return DateTime.parse(entry['expires_at'] as String)
         .difference(serverClock!.add(DateTime.now().difference(clockSync!)));
-  }
-
-  Future<void> favorite(String id) async {
-    final previous = widget.profile.favorites;
-    final next = {...previous};
-    if (!next.add(id)) next.remove(id);
-    widget.profile.favorites = next;
-    try {
-      await widget.saveFavorites();
-    } catch (_) {
-      widget.profile.favorites = previous;
-      rethrow;
-    }
   }
 
   Future<void> showGrants(Json rule) async {
@@ -1196,16 +1187,7 @@ class _ServerViewState extends State<ServerView> {
   @override
   Widget build(BuildContext context) {
     if (loading) return const Center(child: CircularProgressIndicator());
-    final sorted = [...ports]
-      ..sort((a, b) {
-        final favorites = widget.profile.favorites;
-        final order = (favorites.contains(b['port_id']) ? 1 : 0).compareTo(
-          favorites.contains(a['port_id']) ? 1 : 0,
-        );
-        return order == 0
-            ? (a['port'] as int).compareTo(b['port'] as int)
-            : order;
-      });
+    final sorted = [...ports]..sort((a, b) => (a['port'] as int).compareTo(b['port'] as int));
     return RefreshIndicator(
       onRefresh: refresh,
       child: ListView(
@@ -1218,17 +1200,10 @@ class _ServerViewState extends State<ServerView> {
               error!,
               style: TextStyle(color: Theme.of(context).colorScheme.error),
             ),
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            title: Text(widget.advanced ? 'Administration' : 'Quick access'),
-            subtitle: Text(
-              'Source IP ${access['ip'] ?? 'unavailable'} · ${info['version'] ?? 'offline'}',
-            ),
-            trailing: IconButton(
-              tooltip: 'Refresh',
-              onPressed: busy ? null : refresh,
-              icon: const Icon(Icons.refresh),
-            ),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text('My IP: ${access['ip'] ?? 'unavailable'}',
+              style: Theme.of(context).textTheme.bodySmall),
           ),
           if (widget.advanced)
             Wrap(
@@ -1303,103 +1278,55 @@ class _ServerViewState extends State<ServerView> {
               padding: EdgeInsets.all(16),
               child: Text('No protected ports configured.'),
             ),
-          for (final port in sorted) ...[
-            const SizedBox(height: 10),
+          for (final port in sorted)
             Card(
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+              margin: const EdgeInsets.only(bottom: 6),
+              child: ListTile(
+                dense: true,
+                contentPadding: const EdgeInsets.only(left: 12, right: 4),
+                title: Text((port['service_name'] as String? ?? '').isEmpty
+                    ? 'TCP ${port['port']}' : port['service_name'] as String),
+                subtitle: Text(
+                  remaining(port['port'] as int).inSeconds > 0
+                    ? 'TCP ${port['port']} · ${remaining(port['port'] as int).toString().split('.').first}'
+                    : 'TCP ${port['port']} · No temporary access',
+                  style: TextStyle(color: remaining(port['port'] as int).inSeconds > 0
+                    ? Colors.green : null),
+                ),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(
-                        (port['service_name'] as String? ?? '').isEmpty
-                            ? 'TCP ${port['port']}'
-                            : port['service_name'] as String,
-                      ),
-                      subtitle: Text(
-                        remaining(port['port'] as int).inSeconds > 0
-                            ? 'TCP ${port['port']} · Open for ${remaining(port['port'] as int).toString().split('.').first}'
-                            : 'TCP ${port['port']} · No active temporary access',
-                      ),
-                      trailing: IconButton(
-                        tooltip: 'Toggle favorite',
-                        onPressed: busy
-                            ? null
-                            : () => operation(
-                                () => favorite(port['port_id'] as String),
-                                reload: false,
-                              ),
-                        icon: Icon(
-                          widget.profile.favorites.contains(port['port_id'])
-                              ? Icons.star
-                              : Icons.star_border,
-                        ),
-                      ),
+                    IconButton(
+                      tooltip: 'Open or renew access for my IP',
+                      onPressed: busy ? null : () => operation(() async {
+                        await api.call('POST', 'access', body: {'port': port['port']});
+                      }),
+                      icon: const Icon(Icons.refresh),
                     ),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        FilledButton(
-                          onPressed: busy
-                              ? null
-                              : () => operation(() async {
-                                  await api.call(
-                                    'POST',
-                                    'access',
-                                    body: {'port': port['port']},
-                                  );
-                                }),
-                          child: const Text('Open for my IP'),
-                        ),
-                        OutlinedButton(
-                          onPressed: busy ? null : () => showGrants(port),
-                          child: const Text('Open for another IP'),
-                        ),
-                        OutlinedButton(
-                          onPressed: busy
-                              ? null
-                              : () => operation(
-                                  () => openService(port),
-                                  reload: false,
-                                ),
-                          child: const Text('Open service'),
-                        ),
+                    PopupMenuButton<String>(
+                      enabled: !busy,
+                      tooltip: 'More actions',
+                      onSelected: (action) async {
+                        switch (action) {
+                          case 'grants': await showGrants(port);
+                          case 'open': await operation(() => openService(port), reload: false);
+                          case 'edit': await editPort(port);
+                          case 'legacy': await legacy(port);
+                          case 'delete':
+                            if (!await confirm(context, 'Delete protected port?',
+                              'This removes all PortKeeper aliases and protection for this TCP port.') || !mounted) return;
+                            await operation(() async {
+                              await api.call('DELETE', 'ports/${port['port_id']}', body: {'revision': portData['revision']});
+                            });
+                        }
+                      },
+                      itemBuilder: (_) => [
+                        const PopupMenuItem(value: 'grants', child: Text('Open for another IP / manage access')),
+                        const PopupMenuItem(value: 'open', child: Text('Open service')),
                         if (widget.advanced) ...[
-                          OutlinedButton(
-                            onPressed: busy ? null : () => editPort(port),
-                            child: const Text('Edit'),
-                          ),
-                          OutlinedButton(
-                            onPressed: busy ? null : () => legacy(port),
-                            child: const Text('Legacy links'),
-                          ),
-                          OutlinedButton(
-                            onPressed: busy
-                                ? null
-                                : () async {
-                                    if (!await confirm(
-                                          context,
-                                          'Delete protected port?',
-                                          'This removes all PortKeeper aliases and protection for this TCP port.',
-                                        ) ||
-                                        !mounted) {
-                                      return;
-                                    }
-                                    await operation(() async {
-                                      await api.call(
-                                        'DELETE',
-                                        'ports/${port['port_id']}',
-                                        body: {
-                                          'revision': portData['revision'],
-                                        },
-                                      );
-                                    });
-                                  },
-                            child: const Text('Delete'),
-                          ),
+                          const PopupMenuItem(value: 'edit', child: Text('Edit')),
+                          const PopupMenuItem(value: 'legacy', child: Text('Legacy links')),
+                          const PopupMenuItem(value: 'delete', child: Text('Delete')),
                         ],
                       ],
                     ),
@@ -1407,7 +1334,6 @@ class _ServerViewState extends State<ServerView> {
                 ),
               ),
             ),
-          ],
         ],
       ),
     );
