@@ -6,8 +6,14 @@ import 'package:portkeeper_mobile/portkeeper.dart';
 
 void main() {
   test('suggested HTTPS origin follows SSH host and handles IPv6', () {
-    expect(suggestedAdminOrigin('pk.example.com'), 'https://pk.example.com:8083');
-    expect(suggestedAdminOrigin('2001:db8::1'), 'https://[2001:db8::1]:8083');
+    expect(
+      suggestedAdminOrigin('pk.example.com'),
+      'https://pk.example.com:8083',
+    );
+    expect(
+      suggestedAdminOrigin('2001:db8::1'),
+      'https://[2001:db8::1]:8083',
+    );
   });
 
   test('direct HTTPS listener port is discovered over SSH metadata', () {

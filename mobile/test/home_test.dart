@@ -4,6 +4,41 @@ import 'package:portkeeper_mobile/main.dart';
 import 'package:portkeeper_mobile/portkeeper.dart';
 
 void main() {
+  testWidgets('SSH host prefills an editable HTTPS address', (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(home: EnrollmentDialog()),
+    );
+    final sshHost = find.byWidgetPredicate(
+      (widget) =>
+          widget is TextField && widget.decoration?.labelText == 'SSH host',
+    );
+    final httpsAddress = find.byWidgetPredicate(
+      (widget) =>
+          widget is TextField &&
+          widget.decoration?.labelText == 'PortKeeper HTTPS address',
+    );
+
+    await tester.enterText(sshHost, 'server.example.com');
+    expect(
+      tester.widget<TextField>(httpsAddress).controller!.text,
+      'https://server.example.com:8083',
+    );
+
+    await tester.enterText(httpsAddress, 'https://admin.example.net:9443');
+    await tester.enterText(sshHost, 'changed.example.com');
+    expect(
+      tester.widget<TextField>(httpsAddress).controller!.text,
+      'https://admin.example.net:9443',
+    );
+
+    await tester.tap(find.text('Reset to SSH host + default port (8083)'));
+    await tester.pump();
+    expect(
+      tester.widget<TextField>(httpsAddress).controller!.text,
+      'https://changed.example.com:8083',
+    );
+  });
+
   testWidgets('shows real enrollment actions when there are no saved servers', (
     tester,
   ) async {
