@@ -110,18 +110,26 @@ class _InputDialogState extends State<InputDialog> {
           for (var i = 0; i < widget.inputs.length; i++)
             Padding(
               padding: const EdgeInsets.only(bottom: 16),
-              child: TextField(
-                controller: controllers[i],
-                obscureText: widget.inputs[i].secret,
-                maxLines: widget.inputs[i].lines,
-                autocorrect: false,
-                enableSuggestions: false,
-                decoration: InputDecoration(
-                  labelText: widget.inputs[i].label,
-                  helperText: widget.inputs[i].helper,
-                  helperMaxLines: 12,
-                  border: const OutlineInputBorder(),
-                ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  TextField(
+                    controller: controllers[i],
+                    obscureText: widget.inputs[i].secret,
+                    maxLines: widget.inputs[i].lines,
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    decoration: InputDecoration(
+                      labelText: widget.inputs[i].label,
+                      border: const OutlineInputBorder(),
+                    ),
+                  ),
+                  if (widget.inputs[i].helper case final String helper)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text(helper, style: Theme.of(context).textTheme.bodySmall),
+                    ),
+                ],
               ),
             ),
           FilledButton(
@@ -1132,8 +1140,8 @@ class _ServerViewState extends State<ServerView> {
           ),
           Input(
             'Protected interfaces',
-            value: (firewall['protected_interfaces'] as List? ?? []).join('\n'),
-            lines: 3,
+            value: (firewall['protected_interfaces'] as List? ?? []).join(', '),
+            helper: 'Comma-separated interface names, for example eth0, ens3. Enter on one line. Empty applies the default interface policy.',
           ),
         ],
         message:
@@ -1154,7 +1162,7 @@ class _ServerViewState extends State<ServerView> {
             'rate_limit_requests': int.tryParse(values[2]) ?? -1,
             'rate_limit_window': values[3].trim(),
             'trusted_proxies': lines(values[4]),
-            'firewall': {'protected_interfaces': lines(values[5])},
+            'firewall': {'protected_interfaces': values[5].split(',').map((v) => v.trim()).where((v) => v.isNotEmpty).toList()},
           },
         },
       );
