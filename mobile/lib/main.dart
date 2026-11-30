@@ -183,8 +183,7 @@ class _InputDialogState extends State<InputDialog> {
 }
 
 class EnrollmentDialog extends StatefulWidget {
-  const EnrollmentDialog({super.key, required this.install, this.previous});
-  final bool install;
+  const EnrollmentDialog({super.key, this.previous});
   final ServerProfile? previous;
 
   @override
@@ -208,6 +207,28 @@ class _EnrollmentDialogState extends State<EnrollmentDialog> {
   }
   bool useKey = false;
   bool showPassword = false;
+  bool pickingKey = false;
+  String? keyFileError;
+
+  Future<void> pickPrivateKey() async {
+    setState(() { pickingKey = true; keyFileError = null; });
+    try {
+      final file = await openFile();
+      if (file == null || !mounted || !useKey) return;
+      if (await file.length() > 64 * 1024) {
+        throw const FormatException('SSH key file exceeds 64 KiB.');
+      }
+      final key = utf8.decode(await file.readAsBytes()).trim();
+      if (!RegExp(r'^-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----').hasMatch(key)) {
+        throw const FormatException('Select a PEM or OpenSSH private key file.');
+      }
+      if (mounted && useKey) fields[7].text = key;
+    } catch (_) {
+      if (mounted) setState(() => keyFileError = 'Could not read a valid private key file (maximum 64 KiB).');
+    } finally {
+      if (mounted) setState(() => pickingKey = false);
+    }
+  }
 
   @override
   void dispose() {
@@ -282,6 +303,13 @@ class _EnrollmentDialogState extends State<EnrollmentDialog> {
           )
         else ...[
           field(7, 'SSH private key (PEM)', lines: 3),
+          OutlinedButton.icon(
+            onPressed: pickingKey ? null : pickPrivateKey,
+            icon: const Icon(Icons.folder_open),
+            label: const Text('Load key from file'),
+          ),
+          if (keyFileError != null)
+            Text(keyFileError!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
           field(8, 'Key passphrase (optional)', secret: true),
         ],
         const SizedBox(height: 16),
@@ -289,9 +317,6 @@ class _EnrollmentDialogState extends State<EnrollmentDialog> {
           hint: 'https://server.example.com:8083',
           helper: 'HTTPS address of the PortKeeper admin API, not the SSH address.'),
         const SizedBox(height: 12),
-        if (widget.install) ...[
-          const Text('Version: Latest stable (signature verified automatically)'),
-        ],
       ],
     ),
     actions: [
@@ -300,7 +325,7 @@ class _EnrollmentDialogState extends State<EnrollmentDialog> {
         child: const Text('Cancel'),
       ),
       FilledButton(
-        onPressed: () => Navigator.pop(context, fields.map((c) => c.text).toList()),
+        onPressed: pickingKey ? null : () => Navigator.pop(context, fields.map((c) => c.text).toList()),
         child: const Text('Continue'),
       ),
     ],
@@ -382,7 +407,7 @@ class _HomeState extends State<Home> {
   Future<void> add(bool install, {ServerProfile? previous}) async {
     final values = await showDialog<List<String>>(
       context: context,
-      builder: (_) => EnrollmentDialog(install: install, previous: previous),
+      builder: (_) => EnrollmentDialog(previous: previous),
     );
     if (values == null || !mounted) return;
     setState(() {
