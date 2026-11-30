@@ -269,7 +269,7 @@ export function AuditAdmin({ api }: { api: API }) {
 type Device = { id: string; name: string; created_at: string; revoked: boolean };
 type Update = { phase: string; installed: string; available?: string; message?: string; notes?: string };
 
-export function ServerAdmin({ api }: { api: API }) {
+export function ServerAdmin({ api, section = "server" }: { api: API; section?: "server" | "devices" | "history" }) {
   useLanguage();
   const [devices, setDevices] = useState<Device[]>([]);
   const [capabilities, setCapabilities] = useState<string[]>([]);
@@ -344,7 +344,7 @@ export function ServerAdmin({ api }: { api: API }) {
   return <section className="panel">
     <div className="section-title"><h2>{t("server")}</h2><button className="secondary compact" disabled={busy} onClick={() => void run(refresh)}>{t("refresh")}</button></div>
     {error && <p role="alert" className="error">{error}</p>}
-    {capabilities.includes("updater") && <section className="server-block">
+    {section === "server" && capabilities.includes("updater") && <section className="server-block">
       <h3>{t("server_update")}</h3>
       {update && <div className="server-metrics"><div><small>{t("installed")}</small><strong>{update.installed}</strong></div><div><small>{t("available")}</small><strong>{update.available || "—"}</strong></div><div><small>{t("status")}</small><strong className={update.phase === "current" || (update.phase === "succeeded" && update.available === update.installed) ? "update-current" : update.phase === "available" ? "update-available" : ""}>{update.phase === "current" || (update.phase === "succeeded" && update.available === update.installed) ? t("server_up_to_date") : update.phase === "available" ? t("new_update_available") : phaseLabel(update.phase)}</strong></div></div>}
       {update?.message && <p>{update.message}</p>}
@@ -352,10 +352,11 @@ export function ServerAdmin({ api }: { api: API }) {
         <button className="secondary" disabled={busy || updateBusy || !!updateAction || !update} aria-busy={checking} onClick={() => void run(() => requestUpdate(false))}>{checking ? <><span className="update-spinner" aria-hidden="true" />{t("checking_for_updates")}</> : t("check_for_updates")}</button>
         <button disabled={busy || updateBusy || !!updateAction || update?.phase !== "available"} aria-busy={installing} onClick={() => void run(() => requestUpdate(true))}>{installing ? <><span className="update-spinner" aria-hidden="true" />{t("installing_update")}</> : t("install_update")}</button>
       </div>
-      {history.length > 0 && <><h4>{t("update_history_last_10")}</h4><div className="table-scroll"><table className="data-table"><thead><tr><th>{t("version")}</th><th>{t("status")}</th><th>{t("message")}</th></tr></thead><tbody>{[...history].reverse().slice(0, 10).map((entry, i) => <tr key={i}><td>{entry.installed}</td><td>{phaseLabel(entry.phase)}</td><td>{entry.message}</td></tr>)}</tbody></table></div></>}
+
 
     </section>}
-    <section className="server-block"><h3>{t("administrator_devices")}</h3>    {devices.length === 0 && <p className="muted">{t("no_enrolled_devices")}</p>}
+    {section === "history" && <section className="server-block"><h3>{t("update_history_last_10")}</h3>      {history.length > 0 && <><div className="table-scroll"><table className="data-table"><thead><tr><th>{t("version")}</th><th>{t("status")}</th><th>{t("message")}</th></tr></thead><tbody>{[...history].reverse().slice(0, 10).map((entry, i) => <tr key={i}><td>{entry.installed}</td><td>{phaseLabel(entry.phase)}</td><td>{entry.message}</td></tr>)}</tbody></table></div></>}</section>}
+    {section === "devices" && <section className="server-block"><h3>{t("administrator_devices")}</h3>    {devices.length === 0 && <p className="muted">{t("no_enrolled_devices")}</p>}
     <div className="table-scroll"><table className="data-table"><thead><tr><th>{t("name")}</th><th>{t("time")}</th><th>{t("actions")}</th></tr></thead><tbody>{devices.map(device => <tr key={device.id}>
       <td><strong>{device.name}</strong><details><summary>ID</summary><code>{device.id}</code></details></td><td>{formatDate(device.created_at)}</td><td className="device-actions">{device.revoked ? "· " + t("revoked") :
         <><button className="secondary compact" disabled={busy} onClick={() => { const name = window.prompt(t("device_name"), device.name)?.trim(); if (name && name !== device.name) void run(async () => { await api(v2 + "/devices/" + device.id, { method: "PUT", body: JSON.stringify({ name }) }); await refresh(); }); }}>{t("rename_device")}</button><button className="secondary compact danger-text" disabled={busy} onClick={() => {
@@ -365,7 +366,7 @@ export function ServerAdmin({ api }: { api: API }) {
           });
         }}>{t("revoke")}</button></>}
     </td></tr>)}</tbody></table></div>
-</section>
+</section>}
   </section>;
 }
 
