@@ -187,3 +187,23 @@ input[type=checkbox] { width: 17px; height: 17px; accent-color: #3b82f6; flex-sh
 .guid-settings summary { cursor: pointer; }
 .guid-settings label { display: grid; gap: 5px; margin-top: 8px; }
 @media(max-width:700px) { .topbar { padding-inline: 14px; } .data-table { min-width: 560px; } .panel > .table-scroll { overflow-x: auto; } .panel > .table-scroll:has(.access-table) { overflow: visible; } .guid-settings { grid-column: 2; } }
+
+/* Compact secondary controls and consistent server layout. */
+.language-selector { width: auto; min-width: 105px; max-width: 145px; padding-block: 6px; font-size: 13px; }
+.rule-menu { flex: 0 0 auto; min-width: 0; }
+.rule-menu summary { list-style: none; cursor: pointer; border: 1px solid #30425c; border-radius: 8px; padding: 5px 12px; font-weight: 700; text-align: center; }
+.rule-menu summary::-webkit-details-marker { display: none; }
+.rule-menu[open] { flex-basis: 100%; }
+.rule-menu[open] summary { text-align: right; }
+.rule-menu-items { display: grid; gap: 5px; padding: 8px; margin-top: 5px; background: #0d1728; border: 1px solid #30425c; border-radius: 8px; }
+.access-table .rule-menu-items button { width: 100%; text-align: left; }
+.server-block { border-top: 1px solid #30425c; padding-top: 20px; margin-top: 20px; min-width: 0; }
+.server-metrics { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 12px; margin: 14px 0; }
+.server-metrics > div { display: grid; gap: 8px; border: 1px solid #30425c; background: #0d1728; border-radius: 10px; padding: 16px; overflow-wrap: anywhere; }
+.server-metrics small { color: #aab9ce; }
+.server-metrics strong { font-size: 19px; }
+.port-permissions { border-top: 1px solid #30425c; margin-top: 20px; padding-top: 14px; }
+.port-permissions summary { cursor: pointer; margin-bottom: 12px; font-weight: 600; }
+.update-progress .loader { display: inline-block; border: 2px solid #30425c; border-top-color: #60a5fa; border-radius: 50%; animation: pk-spin .8s linear infinite; }
+@keyframes pk-spin { to { transform: rotate(360deg); } }
+@media(max-width:700px) { .server-metrics { grid-template-columns: 1fr; } .top-actions { flex-wrap: wrap; justify-content: flex-end; } .language-selector { min-width: 0; } }
