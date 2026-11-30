@@ -1582,7 +1582,9 @@ class _RegistryPageState extends State<RegistryPage> {
         !await confirm(
           context,
           action == 'rotate' ? 'Rotate secret?' : 'Revoke automation client?',
-          'This invalidates the old secret. Existing grants can last until expiry.',
+          action == 'rotate'
+              ? 'The current secret will stop working immediately. All scripts and curl configurations using it must be updated with the new secret. Existing temporary IP grants remain valid until expiry.'
+              : 'This client will lose authorization immediately. Existing temporary IP grants remain valid until expiry.',
         )) {
       return;
     }
@@ -1769,8 +1771,12 @@ class _RegistryPageState extends State<RegistryPage> {
                 ),
             ],
             OutlinedButton(
-              onPressed: busy ? null : () => load(),
-              child: const Text('Reload saved permissions'),
+              onPressed: busy ? null : () async {
+                if (await confirm(context, 'Reload permissions?', 'Discard unsaved changes and reload permissions from the server?') && mounted) {
+                  await load();
+                }
+              },
+              child: const Text('Reload permissions'),
             ),
           ],
         ),
