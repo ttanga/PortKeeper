@@ -94,6 +94,29 @@ export default function App() {
     return () => window.clearInterval(timer);
   }, [authenticated]);
 
+  useEffect(() => {
+    if (!authenticated) return;
+    let active = true;
+    let pending = false;
+    const shown = new Set<string>();
+    async function inspectUpdate() {
+      if (pending) return;
+      pending = true;
+      try {
+        const info = await (await api("/api/v2/browser/info")).json();
+        const update = info.update;
+        if (active && update?.phase === "available" && update.available && !shown.has(update.available)) {
+          shown.add(update.available);
+          if (window.confirm(t("update_available_open", {version: update.available}))) setPage("server");
+        }
+      } catch { /* Status discovery must not block administration. */ }
+      finally { pending = false; }
+    }
+    void inspectUpdate();
+    const timer = window.setInterval(() => void inspectUpdate(), 30000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [authenticated]);
+
   async function loadAccessStatus() {
     try {
       const response = await api("/api/access/current-ip/status");
