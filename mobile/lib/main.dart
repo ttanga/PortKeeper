@@ -769,6 +769,7 @@ class _ServerViewState extends State<ServerView> {
   late final api = PortKeeperApi(widget.profile);
   Json portData = {};
   Json access = {};
+  bool showMyIP = false;
   Json info = {};
   DateTime? clockSync;
   DateTime? serverClock;
@@ -1183,7 +1184,15 @@ class _ServerViewState extends State<ServerView> {
             ),
           if (!widget.advanced)
             Row(children: [
-              Expanded(child: Text('My IP: ${access['ip'] ?? 'unavailable'}', style: Theme.of(context).textTheme.bodySmall)),
+              Expanded(child: Row(children: [
+                Flexible(child: Text('My IP: ${showMyIP ? access['ip'] ?? 'unavailable' : '••••••••'}', style: Theme.of(context).textTheme.bodySmall)),
+                IconButton(
+                  tooltip: showMyIP ? 'Hide my IP' : 'Show my IP',
+                  onPressed: () => setState(() => showMyIP = !showMyIP),
+                  icon: Icon(showMyIP ? Icons.visibility : Icons.visibility_off, size: 18),
+                  visualDensity: VisualDensity.compact,
+                ),
+              ])),
               IconButton(tooltip: 'Add protected port', onPressed: busy ? null : () => editPort(), icon: const Icon(Icons.add)),
             ]),
           if (widget.advanced) ...[
