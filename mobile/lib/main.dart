@@ -131,8 +131,9 @@ class _InputDialogState extends State<InputDialog> {
 }
 
 class EnrollmentDialog extends StatefulWidget {
-  const EnrollmentDialog({super.key, required this.install});
+  const EnrollmentDialog({super.key, required this.install, this.previous});
   final bool install;
+  final ServerProfile? previous;
 
   @override
   State<EnrollmentDialog> createState() => _EnrollmentDialogState();
@@ -142,6 +143,17 @@ class _EnrollmentDialogState extends State<EnrollmentDialog> {
   final fields = List.generate(11, (i) => TextEditingController(
     text: i == 3 ? '22' : i == 4 ? 'root' : '',
   ));
+  @override
+  void initState() {
+    super.initState();
+    final previous = widget.previous;
+    if (previous != null) {
+      fields[0].text = previous.label;
+      fields[1].text = previous.origin.toString();
+      fields[2].text = previous.sshHost ?? previous.origin.host;
+      fields[3].text = (previous.sshPort ?? 22).toString();
+    }
+  }
   bool useKey = false;
   bool showPassword = false;
 
@@ -316,10 +328,10 @@ class _HomeState extends State<Home> {
     }
   }
 
-  Future<void> add(bool install) async {
+  Future<void> add(bool install, {ServerProfile? previous}) async {
     final values = await showDialog<List<String>>(
       context: context,
-      builder: (_) => EnrollmentDialog(install: install),
+      builder: (_) => EnrollmentDialog(install: install, previous: previous),
     );
     if (values == null || !mounted) return;
     setState(() {
@@ -379,7 +391,13 @@ class _HomeState extends State<Home> {
           if (mounted) setState(() => onboarding = value);
         },
       );
-      final next = [...profiles, profile];
+      if (previous != null && profile.serverID != previous.serverID) {
+        try { await PortKeeperApi(profile).call('DELETE', 'devices/${profile.deviceID}'); } catch (_) { /* Recovery CLI can revoke an orphan. */ }
+        await native.invokeMethod<bool>('keyDelete', {'alias': profile.alias});
+        throw const FormatException('The server identity changed. Enroll it as a new server instead.');
+      }
+      if (previous != null) profile.favorites = {...previous.favorites};
+      final next = [for (final p in profiles) if (p.alias == previous?.alias) profile else p, if (previous == null) profile];
       try {
         await saveProfiles(next);
       } catch (_) {
@@ -397,6 +415,9 @@ class _HomeState extends State<Home> {
           // The platform keeps the private key isolated.
         }
         rethrow;
+      }
+      if (previous != null) {
+        try { await native.invokeMethod<bool>('keyDelete', {'alias': previous.alias}); } catch (_) { /* New profile is already saved. */ }
       }
       if (mounted) {
         setState(() {
@@ -505,6 +526,7 @@ class _HomeState extends State<Home> {
                                     selected = p;
                                     tab = 0;
                                   }),
+                            onReenroll: onboarding != null ? null : () => add(false, previous: p),
                             onRemove: onboarding != null
                                 ? null
                                 : () => remove(p),
@@ -560,11 +582,13 @@ class ProfileTile extends StatefulWidget {
     this.statusRevision = 0,
     this.onOpen,
     this.onRemove,
+    this.onReenroll,
   });
   final ServerProfile profile;
   final int statusRevision;
   final VoidCallback? onOpen;
   final VoidCallback? onRemove;
+  final VoidCallback? onReenroll;
 
   @override
   State<ProfileTile> createState() => _ProfileTileState();
@@ -599,6 +623,8 @@ class _ProfileTileState extends State<ProfileTile> {
     future: status,
     builder: (context, result) {
       final info = result.data;
+      final failure = result.error;
+      final denied = failure is PortKeeperError && failure.status == 401 && failure.code == 'invalid_device_signature';
       final updater = (info?['capabilities'] as List? ?? []).contains(
         'updater',
       );
@@ -609,10 +635,10 @@ class _ProfileTileState extends State<ProfileTile> {
       return ListTile(
         title: Text(widget.profile.label),
         subtitle: Text(
-          '${widget.profile.origin}\n${result.hasError ? 'Offline or unavailable' : info?['version'] ?? 'Checking status'}'
+          '${widget.profile.origin}\n${denied ? 'Device authorization rejected — re-enroll via SSH' : result.hasError ? 'Offline or unavailable' : info?['version'] ?? 'Checking status'}'
           '${available == null ? '' : ' · Update $available available'}',
         ),
-        onTap: widget.onOpen,
+        onTap: denied ? widget.onReenroll : widget.onOpen,
         trailing: PopupMenuButton<String>(
           enabled: widget.onRemove != null,
           onSelected: (action) {
@@ -656,6 +682,8 @@ class _ProfileTileState extends State<ProfileTile> {
                 ).then((_) {
                   if (mounted) setState(() => status = checkStatus());
                 });
+              case 'reenroll':
+                widget.onReenroll?.call();
               case 'remove':
                 widget.onRemove?.call();
             }
@@ -674,6 +702,8 @@ class _ProfileTileState extends State<ProfileTile> {
                 value: 'update',
                 child: Text('Server update'),
               ),
+            if (widget.onReenroll != null)
+              const PopupMenuItem(value: 'reenroll', child: Text('Re-enroll via SSH')),
             const PopupMenuItem(value: 'remove', child: Text('Remove profile')),
           ],
         ),
