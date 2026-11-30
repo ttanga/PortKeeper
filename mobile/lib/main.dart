@@ -352,6 +352,22 @@ class _EnrollmentDialogState extends State<EnrollmentDialog> {
           keyboardType: TextInputType.url,
           onSubmitted: (value) => fields[1].text = normalizeHttpsAddress(value),
           helper: 'Enter the host and port; https:// is added automatically if omitted.'),
+        Align(
+          alignment: Alignment.centerRight,
+          child: TextButton.icon(
+            onPressed: fields[2].text.trim().isEmpty
+                ? null
+                : () {
+                    final host = fields[2].text.trim()
+                        .replaceFirst(RegExp(r'^https?://', caseSensitive: false), '')
+                        .replaceAll(RegExp(r'/+$'), '');
+                    fields[1].text = 'https://$host:8083';
+                    setState(() {});
+                  },
+            icon: const Icon(Icons.auto_fix_high),
+            label: const Text('Use SSH host + default port (8083)'),
+          ),
+        ),
         const SizedBox(height: 12),
       ],
     )],
