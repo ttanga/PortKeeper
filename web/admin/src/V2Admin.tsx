@@ -102,6 +102,7 @@ export function AutomationAdmin({ api, rules, origin, initialPort }: { api: API;
   const [portClients, setPortClients] = useState<string[]>([]);
   const [issued, setIssued] = useState<Issued>();
   const [credentialPort, setCredentialPort] = useState("");
+  const [exportTab, setExportTab] = useState("credentials");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -152,6 +153,7 @@ export function AutomationAdmin({ api, rules, origin, initialPort }: { api: API;
       if (result.secret) {
         setIssued({ id: result.client.id, ports: result.client.ports, secret: result.secret });
         setCredentialPort(result.client.ports[0] ?? "");
+        setExportTab("credentials");
       }
       await load(result.client.id);
       if (action === "revoke" || action === "save") setEditing(false);
@@ -202,12 +204,15 @@ export function AutomationAdmin({ api, rules, origin, initialPort }: { api: API;
     </form>}
     {issued && <section className="credential-export">
       <h3>{t("save_this_secret_now")}</h3><p>{t("it_is_shown_once_protect_the_curl_config_like_a_password")}</p>
-      <label>{t("secret")}<input readOnly value={issued.secret} /></label>
-      <label>{t("port")}<select value={credentialPort} onChange={e => setCredentialPort(e.target.value)}>
-        <option value="">{t("choose_a_permitted_port")}</option>{unique.filter(p => issued.ports.includes(p.port_id!)).map(p => <option value={p.port_id} key={p.port_id}>{p.service_name || p.port}</option>)}
-      </select></label>
-      {command && <label>{t("curl_command")}<textarea readOnly value={command} /></label>}
-      <div className="table-actions"><button className="secondary compact" onClick={() => download(credentials, "portkeeper.curl")}>{t("download_credentials")}</button><button className="secondary compact" disabled={fullConfig === credentials} onClick={() => download(fullConfig, "portkeeper-all.curl")}>{t("download_full_config")}</button><button className="secondary compact" disabled={!url} onClick={() => download(credentials + 'url = "' + url + '"\n', "portkeeper-port.curl")}>{t("download_curl_config")}</button><button className="secondary compact" disabled={!url} onClick={() => void navigator.clipboard.writeText(url).catch(e => setError(String(e)))}>{t("copy_url")}</button></div>
+      <div className="credential-tabs" role="tablist">{["credentials","all","port","command"].map(tab => <button type="button" role="tab" aria-selected={exportTab === tab} className={exportTab === tab ? "active compact" : "secondary compact"} key={tab} onClick={() => setExportTab(tab)}>{t("export_tab_" + tab)}</button>)}</div>
+      {(exportTab === "port" || exportTab === "command" || exportTab === "credentials") && <div className="styled-port-picker"><label>{t("port")}</label><details><summary>{unique.find(p => p.port_id === credentialPort)?.service_name || credentialPort || t("choose_a_permitted_port")}</summary><div className="styled-port-options">{unique.filter(p => issued.ports.includes(p.port_id!)).map(p => <button type="button" className="secondary compact" key={p.port_id} onClick={e => {setCredentialPort(p.port_id!); e.currentTarget.closest("details")?.removeAttribute("open");}}>{p.service_name || p.port} · TCP {p.port}</button>)}</div></details></div>}
+      <p>{t("export_help_" + exportTab)}</p>
+      {(() => {
+        const content = exportTab === "credentials" ? credentials : exportTab === "all" ? fullConfig : exportTab === "port" ? (url ? credentials + 'url = "' + url + '"\n' : "") : command;
+        const filename = exportTab === "all" ? "portkeeper-all.curl" : exportTab === "port" ? "portkeeper-port.curl" : "portkeeper.curl";
+        const usage = exportTab === "command" ? "" : 'chmod 600 ~/' + filename + '\ncurl --config ~/' + filename + (exportTab === "credentials" ? ' "' + (url || "HTTPS_URL") + '"' : "");
+        return <><textarea rows={5} readOnly value={content} aria-label={t("export_tab_" + exportTab)} /><div className="table-actions"><button className="secondary compact" disabled={!content} onClick={() => void navigator.clipboard.writeText(content).catch(e => setError(String(e)))}>{t("copy")}</button>{exportTab !== "command" && <button className="secondary compact" disabled={!content || (exportTab === "all" && fullConfig === credentials)} onClick={() => download(content, filename)}>{t("download_curl_config")}</button>}{url && <button className="secondary compact" onClick={() => void navigator.clipboard.writeText(url).catch(e => setError(String(e)))}>{t("copy_url")}</button>}</div>{usage && <><p>{t("export_file_permissions")}</p><textarea rows={2} readOnly value={usage} /><button className="secondary compact" onClick={() => void navigator.clipboard.writeText(usage).catch(e => setError(String(e)))}>{t("copy_usage")}</button></>}</>;
+      })()}
       <button className="secondary compact" onClick={() => setIssued(undefined)}>{t("hide_secret")}</button>
     </section>}
     <details className="port-permissions" open={Boolean(portID)}><summary>{t("permissions_by_port")}</summary>
