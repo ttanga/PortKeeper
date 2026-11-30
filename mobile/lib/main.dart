@@ -733,11 +733,17 @@ class _ProfileTileState extends State<ProfileTile> {
           '${available == null ? '' : ' · Update $available available'}',
         ),
         onTap: denied ? widget.onReenroll : widget.onOpen,
-        leading: available == null ? null : Tooltip(
-          message: 'Update $available available',
-          child: const Icon(Icons.system_update_alt, color: Colors.amber),
+        leading: Tooltip(
+          message: denied ? 'Device authorization rejected' : result.hasError
+              ? 'Server unavailable' : info != null ? 'Server available' : 'Checking server',
+          child: Icon(Icons.circle, size: 12, color: denied ? Colors.amber
+              : result.hasError ? Colors.red : info != null ? Colors.green : Colors.grey),
         ),
-        trailing: PopupMenuButton<String>(
+        trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+          if (available != null)
+            Tooltip(message: 'Update $available available',
+              child: const Icon(Icons.system_update_alt, color: Colors.amber)),
+          PopupMenuButton<String>(
           enabled: widget.onRemove != null,
           onSelected: (action) {
             switch (action) {
@@ -778,6 +784,7 @@ class _ProfileTileState extends State<ProfileTile> {
             const PopupMenuItem(value: 'remove', child: Text('Remove profile')),
           ],
         ),
+        ]),
       );
     },
   );
