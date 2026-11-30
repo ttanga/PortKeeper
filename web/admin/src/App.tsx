@@ -263,7 +263,7 @@ export default function App() {
   if (checking) return <main className="center"><div className="loader" /></main>;
   if (!authenticated) return (
     <main className="center">
-      <form className="login panel" onSubmit={login}><div className="login-language"><LanguageSelector /></div>
+      <form className="login panel" onSubmit={login}>
         <div className="brand"><span className="brand-icon">P</span><div><b>PortKeeper</b><small>{t("administration")}</small></div></div>
         <h1>{t("sign_in")}</h1>
         <label>{t("username")}<input value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" required /></label>
@@ -282,7 +282,7 @@ export default function App() {
     <div className="app-shell">
       <header className="topbar">
         <div className="brand"><span className="brand-icon">P</span><div><b>PortKeeper</b><small>{t("administration")}</small></div></div>
-        <div className="top-actions"><LanguageSelector /><span className="status"><i />{t("local_instance")}</span><button className="secondary compact" onClick={logout}>{t("sign_out")}</button></div>
+        <div className="top-actions"><span className="status"><i />{t("local_instance")}</span><LanguageSelector /><button className="secondary compact" onClick={logout}>{t("sign_out")}</button></div>
       </header>
       <main className="content">
         <nav className="page-nav" aria-label={t("sections")}>{([{id:"rules",label:"access",pages:["rules","automation","legacy"]},{id:"settings",label:"settings",pages:["settings","tls","transfer"]},{id:"server",label:"server",pages:["server","devices","history","audit"]}] as const).map(group => <button key={group.id} className={(group.pages as readonly string[]).includes(page) ? "active" : "secondary"} onClick={() => setPage(group.id)}>{t(group.label)}</button>)}</nav>
