@@ -160,7 +160,17 @@ if [[ "$mode" == migrate ]] && (( was_running )); then
   (( healthy )) || exit 1
 fi
 printf '%s\n' "$app" > /etc/portkeeper/install-root
-install -m 0755 portkeeper-update /usr/local/libexec/portkeeper-update
+# Keep the systemd entry point immutable to the sandboxed worker.
+bash -n portkeeper-update
+install -o root -g root -m 0700 portkeeper-update "$updater/work/.worker-new"
+mv -fT "$updater/work/.worker-new" "$updater/work/worker"
+cat > updater-launcher <<'LAUNCHER'
+#!/usr/bin/env bash
+set -euo pipefail
+exec /var/lib/portkeeper-update/work/worker "$@"
+LAUNCHER
+install -o root -g root -m 0755 updater-launcher /usr/local/libexec/portkeeper-update.new
+mv -fT /usr/local/libexec/portkeeper-update.new /usr/local/libexec/portkeeper-update
 for extension in service path timer; do
   install -m 0644 "portkeeper-update.$extension" "/etc/systemd/system/portkeeper-update.$extension"
 done
