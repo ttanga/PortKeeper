@@ -659,7 +659,7 @@ class _ProfileTileState extends State<ProfileTile> {
                   'Server ID ${profile.serverID}',
                   'Device ID ${profile.deviceID}',
                   if (info?['server_time'] case final String time)
-                    'Server time $time',
+                    'Server time ${formatMobileDate(time)}',
                   if (result.error case final Object error) displayError(error),
                   if (info?['update_error'] case final String error)
                     'Updater $error',
@@ -1342,6 +1342,16 @@ class _ServerViewState extends State<ServerView> {
   }
 }
 
+String formatMobileDate(Object? value) {
+  final date = value is DateTime
+      ? value.toLocal()
+      : DateTime.tryParse(value?.toString() ?? '')?.toLocal();
+  if (date == null) return '—';
+  String pad(int n) => n.toString().padLeft(2, '0');
+  return '${pad(date.day)}.${pad(date.month)}.${date.year.toString().padLeft(4, '0')} '
+      '${pad(date.hour)}:${pad(date.minute)}:${pad(date.second)}';
+}
+
 List<String> lines(String value) =>
     value.split('\n').map((v) => v.trim()).where((v) => v.isNotEmpty).toList();
 
@@ -1427,7 +1437,7 @@ class _GrantsPageState extends State<GrantsPage> {
       if (mounted) {
         setState(
           () => notice =
-              'Access expires ${DateTime.parse(result['expires_at'] as String).toLocal()}.',
+              'Access expires ${formatMobileDate(result['expires_at'])}.',
         );
       }
     });
@@ -1454,7 +1464,7 @@ class _GrantsPageState extends State<GrantsPage> {
       setState(
         () => notice = revoke
             ? 'Temporary access revoked.'
-            : 'Access expires ${DateTime.parse(result['expires_at'] as String).toLocal()}.',
+            : 'Access expires ${formatMobileDate(result['expires_at'])}.',
       );
     });
   }
@@ -1492,7 +1502,7 @@ class _GrantsPageState extends State<GrantsPage> {
                   children: [
                     Text(entry['ip'] as String),
                     Text(
-                      'Expires ${DateTime.parse(entry['expires_at'] as String).toLocal()}',
+                      'Expires ${formatMobileDate(entry['expires_at'])}',
                     ),
                     if (entry['comment'] case final String comment)
                       Text(comment),
@@ -1736,7 +1746,7 @@ class _RegistryPageState extends State<RegistryPage> {
                 SelectableText('Client ID ${selected!['id']}'),
                 if (selected!['last_activity'] != null)
                   Text(
-                    'Last activity ${selected!['last_activity']} · ${selected!['last_ip']}',
+                    'Last activity ${formatMobileDate(selected!['last_activity'])} · ${selected!['last_ip']}',
                   ),
               ],
             ],
@@ -2092,7 +2102,7 @@ class _ManagementPageState extends State<ManagementPage> {
             for (final device in objects(data, 'devices'))
               ListTile(
                 title: Text(device['name'] as String),
-                subtitle: Text('${device['id']}\n${device['created_at']}'),
+                subtitle: Text('${device['id']}\n${formatMobileDate(device['created_at'])}'),
                 trailing: device['revoked'] == true
                     ? const Text('Revoked')
                     : TextButton(
@@ -2112,7 +2122,7 @@ class _ManagementPageState extends State<ManagementPage> {
                   '${event['method']} · ${event['result']} · TCP ${event['port'] ?? '—'}',
                 ),
                 subtitle: Text(
-                  '${event['time']}\n${event['actor'] ?? 'Unknown actor'} (${event['verified'] == true ? 'verified' : 'self-asserted'})\n${event['source_ip'] ?? '—'} → ${event['target_ip'] ?? '—'}\n${event['reason'] ?? ''}',
+                  '${formatMobileDate(event['time'])}\n${event['actor'] ?? 'Unknown actor'} (${event['verified'] == true ? 'verified' : 'self-asserted'})\n${event['source_ip'] ?? '—'} → ${event['target_ip'] ?? '—'}\n${event['reason'] ?? ''}',
                 ),
               ),
             if ((data['next_before'] as String? ?? '').isNotEmpty)
@@ -2148,7 +2158,7 @@ class _ManagementPageState extends State<ManagementPage> {
               ListTile(
                 title: Text('${entry['phase']} · ${entry['installed']}'),
                 subtitle: Text(
-                  '${entry['time'] ?? ''}\n${entry['message'] ?? ''}',
+                  '${formatMobileDate(entry['time'])}\n${entry['message'] ?? ''}',
                 ),
               ),
           ],
