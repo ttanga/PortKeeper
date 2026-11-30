@@ -269,3 +269,7 @@ button:disabled { cursor:not-allowed; }
 .cidr-count { font:inherit; font-variant-numeric:tabular-nums; }
 @media(max-width:850px){ .manual-grant-form { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 @media(max-width:480px){ .manual-grant-form { grid-template-columns:1fr; } }
+
+.tls-toggle { display:flex; align-items:center; gap:10px; margin:12px 0; }
+.credential-tabs { display:flex; flex-wrap:wrap; gap:8px; }
+.credential-tabs button[aria-selected="true"] { background:#2563eb; color:white; }
