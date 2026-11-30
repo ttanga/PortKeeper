@@ -193,5 +193,8 @@ export default {
   "grant": "Открыть доступ",
   "device_name": "Название устройства",
   "rename_device": "Переименовать",
-  "update_available_open": "Доступна версия PortKeeper {version}. Перейти к обновлениям?"
+  "update_available_open": "Доступна версия PortKeeper {version}. Перейти к обновлениям?",
+  "remove_client": "Удалить клиента",
+  "download_credentials": "Скачать учётные данные",
+  "download_full_config": "Скачать конфиг всех портов"
 };
