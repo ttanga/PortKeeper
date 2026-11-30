@@ -963,7 +963,7 @@ class _ServerViewState extends State<ServerView> {
     });
   }
 
-  Future<void> legacy(Json rule) async {
+  Future<void> legacy(Json rule, {bool copyOnly = false}) async {
     final id = rule['port_id'];
     final aliases = rules
         .where((r) => r['port_id'] == id && (r['guid'] as String? ?? '').isNotEmpty)
@@ -974,7 +974,7 @@ class _ServerViewState extends State<ServerView> {
       );
       return;
     }
-    final picked = await showDialog<Json>(
+    final picked = aliases.length == 1 ? aliases.single : await showDialog<Json>(
       context: context,
       builder: (context) => SimpleDialog(
         title: const Text('Select a Legacy alias'),
@@ -988,7 +988,7 @@ class _ServerViewState extends State<ServerView> {
       ),
     );
     if (picked == null || !mounted) return;
-    final choice = await showDialog<String>(
+    final choice = copyOnly ? 'copy' : await showDialog<String>(
       context: context,
       builder: (context) => SimpleDialog(
         title: const Text('Legacy URL'),
@@ -1311,6 +1311,7 @@ class _ServerViewState extends State<ServerView> {
                           case 'grants': await showGrants(port);
                           case 'open': await operation(() => openService(port), reload: false);
                           case 'edit': await editPort(port);
+                          case 'copy': await legacy(port, copyOnly: true);
                           case 'legacy': await legacy(port);
                           case 'delete':
                             if (!await confirm(context, 'Delete protected port?',
@@ -1323,10 +1324,11 @@ class _ServerViewState extends State<ServerView> {
                         }
                       },
                       itemBuilder: (_) => [
-                        const PopupMenuItem(value: 'grants', child: Text('Open for another IP / manage access')),
-                        const PopupMenuItem(value: 'open', child: Text('Open service')),
+                        const PopupMenuItem(value: 'grants', child: Text('Open for another IP')),
+                        const PopupMenuItem(value: 'open', child: Text('Open in browser')),
+                        const PopupMenuItem(value: 'copy', child: Text('Copy URL')),
+                        const PopupMenuItem(value: 'edit', child: Text('Edit path and CIDRs')),
                         if (widget.advanced) ...[
-                          const PopupMenuItem(value: 'edit', child: Text('Edit')),
                           const PopupMenuItem(value: 'legacy', child: Text('Legacy links')),
                           const PopupMenuItem(value: 'delete', child: Text('Delete')),
                         ],
@@ -1394,27 +1396,24 @@ class _GrantsPageState extends State<GrantsPage> {
 
   Future<void> grant() async {
     final max = data['max_ttl_seconds'] as int? ?? 0;
-    final entries = [
-      for (final h in [1, 6, 24])
-        if (h * 3600 <= max) h,
-    ];
+    final maxHours = max ~/ 3600;
     final values = await ask(
       context,
       'Open for another IP',
       [
         const Input('Single IPv4 or IPv6 address'),
+        Input('Duration in hours (0 for server default)', value: '24'),
         const Input('Comment (optional)'),
-        Input('Duration in hours (0 for server default)', value: '0'),
       ],
       message:
-          'Anyone sharing this IP can use the port. Available durations are server default${entries.isEmpty ? '' : ', ${entries.join(', ')} h'}.',
+          'Anyone sharing this IP can use the port. Enter 0 for server default or 1–$maxHours hours.',
     );
     if (values == null || !mounted) return;
     final ip = values[0].trim();
-    final hours = int.tryParse(values[2].trim());
+    final hours = int.tryParse(values[1].trim());
     if (!validTargetIP(ip) ||
-        (hours != 0 && !entries.contains(hours)) ||
-        values[1].length > 256) {
+        (hours == null || hours < 0 || hours > maxHours) ||
+        values[2].length > 256) {
       setState(
         () => error = 'Enter a single unicast IP, an allowed duration and a comment up to 256 characters.',
       );
@@ -1432,7 +1431,7 @@ class _GrantsPageState extends State<GrantsPage> {
       final result = await widget.api.call(
         'POST',
         route,
-        body: {'ip': ip, 'ttl_seconds': hours! * 3600, 'comment': values[1]},
+        body: {'ip': ip, 'ttl_seconds': hours * 3600, 'comment': values[2]},
       );
       if (mounted) {
         setState(
@@ -1449,7 +1448,7 @@ class _GrantsPageState extends State<GrantsPage> {
           revoke ? 'Revoke temporary access?' : 'Renew temporary access?',
           revoke
               ? 'Remove the temporary port and IP pair for $target? Permanent CIDRs still apply.'
-              : 'Extend temporary access for $target using the server default?',
+              : 'Extend temporary access for $target to at least 24 hours from now?',
         ) ||
         !mounted) {
       return;
@@ -1458,7 +1457,7 @@ class _GrantsPageState extends State<GrantsPage> {
       final result = await widget.api.call(
         revoke ? 'DELETE' : 'POST',
         revoke ? route : '$route/renew',
-        body: {'ip': target},
+        body: {'ip': target, if (!revoke) 'ttl_seconds': 86400},
       );
       if (!mounted) return;
       setState(
@@ -1471,7 +1470,7 @@ class _GrantsPageState extends State<GrantsPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text('TCP ${widget.port} grants')),
+    appBar: AppBar(title: Text('Open for another IP · TCP ${widget.port}')),
     body: SafeArea(
       child: ListView(
         padding: const EdgeInsets.all(16),
@@ -1513,7 +1512,7 @@ class _GrantsPageState extends State<GrantsPage> {
                           onPressed: busy
                               ? null
                               : () => update(entry['ip'] as String, false),
-                          child: const Text('Renew'),
+                          child: const Text('Renew for 24 hours'),
                         ),
                         TextButton(
                           onPressed: busy
