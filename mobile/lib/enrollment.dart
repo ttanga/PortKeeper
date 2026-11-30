@@ -1,4 +1,6 @@
 import 'dart:convert';
+import 'dart:io';
+import 'package:crypto/crypto.dart';
 import 'dart:typed_data';
 
 import 'package:dartssh2/dartssh2.dart';
@@ -77,6 +79,42 @@ Future<String> discoverSSHHostKey(String host, int port, String user) async {
   return observed;
 }
 
+Future<String?> selectEnrollmentCertificate(Uri origin, String? pem) async {
+  Future<void> probe(String? pin) async {
+    final context = pin == null ? null : (SecurityContext(withTrustedRoots: false)
+      ..setTrustedCertificatesBytes(utf8.encode(pin)));
+    final client = HttpClient(context: context)..connectionTimeout = requestTimeout;
+    client.findProxy = (_) => 'DIRECT';
+    try {
+      final request = await client.getUrl(
+        origin.replace(path: '/api/v2/admin/challenge'),
+      ).timeout(requestTimeout);
+      request.followRedirects = false;
+      final response = await request.close().timeout(requestTimeout);
+      if (pin != null && (response.certificate == null ||
+          sha256.convert(response.certificate!.der) != sha256.convert(pemCertificateBytes(pin)))) {
+        throw const FormatException('The HTTPS certificate differs from the SSH certificate.');
+      }
+      if (response.statusCode != 200) {
+        throw const FormatException('The HTTPS enrollment endpoint is unavailable.');
+      }
+      await response.drain<void>().timeout(requestTimeout);
+    } finally {
+      client.close(force: true);
+    }
+  }
+  try {
+    await probe(null);
+    return null;
+  } on HandshakeException {
+    if (pem == null || pem.isEmpty) {
+      throw const FormatException('HTTPS verification failed and no SSH-derived certificate is available.');
+    }
+    await probe(pem);
+    return pem;
+  }
+}
+
 Future<ServerProfile> enroll({
   required String label,
   required Uri origin,
@@ -87,7 +125,6 @@ Future<ServerProfile> enroll({
   required String password,
   required String privateKey,
   required String passphrase,
-  required bool pinCertificate,
   required String release,
   required String installerSHA256,
   required void Function(String) progress,
@@ -207,7 +244,7 @@ fi
     );
     cli =
         '$base/portkeeper -config ${config == 'state' ? '/var/lib/portkeeper/config/config.yaml' : '$base/config.yaml'}';
-    if (release.isNotEmpty && pinCertificate) {
+    if (release.isNotEmpty) {
       progress('Configuring the confirmed admin HTTPS listener');
       await command(
         '$cli -bootstrap-tls-host ${shellWord(origin.host)} -bootstrap-admin-port ${shellWord(origin.port.toString())} && '
@@ -226,14 +263,10 @@ fi
         'Enable the admin listener and provision HTTPS before enrollment.',
       );
     }
-    final certificate = pinCertificate
-        ? diagnostics['certificate_pem'] as String?
-        : null;
-    if (pinCertificate && (certificate == null || certificate.isEmpty)) {
-      throw const FormatException(
-        'No direct TLS certificate is available to pin over SSH.',
-      );
-    }
+    progress('Verifying HTTPS server identity');
+    final certificate = await selectEnrollmentCertificate(
+      origin, diagnostics['certificate_pem'] as String?,
+    );
 
     progress('Registering the device public key');
     final publicKey = await native.invokeMethod<String>('keyCreate', {
