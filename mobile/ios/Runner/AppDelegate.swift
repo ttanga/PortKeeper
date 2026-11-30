@@ -15,6 +15,8 @@ import UIKit
       let args = call.arguments as? [String: Any] ?? [:]
       do {
         switch call.method {
+        case "deviceName":
+          result(UIDevice.current.name)
         case "load":
           result(UserDefaults.standard.string(forKey: "portkeeper.profiles") ?? "[]")
         case "save":
