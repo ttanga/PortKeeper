@@ -1314,7 +1314,9 @@ class _ServerViewState extends State<ServerView> {
                           case 'legacy': await legacy(port);
                           case 'delete':
                             if (!await confirm(context, 'Delete protected port?',
-                              'This removes all PortKeeper aliases and protection for this TCP port.') || !mounted) return;
+                              'This removes all PortKeeper aliases and protection for this TCP port.') || !mounted) {
+                              return;
+                            }
                             await operation(() async {
                               await api.call('DELETE', 'ports/${port['port_id']}', body: {'revision': portData['revision']});
                             });
