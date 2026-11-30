@@ -145,9 +145,6 @@ func ValidateConfig(cfg Config) (Config, time.Duration, error) {
 		if len([]rune(cfg.Access[i].ServiceName)) > 120 {
 			return Config{}, 0, fmt.Errorf("access[%d].service_name must contain at most 120 characters", i)
 		}
-		if rule.GUID == "" && rule.LegacyMode != "disabled" {
-			return Config{}, 0, fmt.Errorf("access[%d].guid is empty", i)
-		}
 		if rule.Port == 0 {
 			return Config{}, 0, fmt.Errorf("access[%d].port must be between 1 and 65535", i)
 		}
