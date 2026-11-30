@@ -38,7 +38,7 @@ updater_status() {
       {
         printf '['
         if [[ -s "$status/history.json" ]]; then
-          prior=$(sed '1d;$d' "$status/history.json" | grep -F '"phase":"succeeded"' | tail -n 9 || true | sed 's/,$//')
+          prior=$(sed '1d;$d' "$status/history.json" | grep -F '"phase":"succeeded"' | tail -n 9 | sed 's/,$//' || true)
           while IFS= read -r line; do
             [[ -z "$line" ]] || printf '\n%s,' "$line"
           done <<< "$prior"
@@ -123,7 +123,7 @@ if [[ ! -e "$incoming" && ! -L "$incoming" ]]; then
   if grep -Eq '"phase":"(checking|installing|recovering)"' "$status/current.json"; then
     updater_status failed 'An interrupted operation did not change the running release.'
   fi
-  # Hourly discovery shares the worker lock and never installs automatically.
+  # Five-minute discovery shares the worker lock and never installs automatically.
   now=$(date +%s)
   last=0
   if [[ -f "$job/last-check" ]]; then read -r last < "$job/last-check" || last=0; fi
