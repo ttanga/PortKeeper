@@ -1299,7 +1299,7 @@ class _GrantsPageState extends State<GrantsPage> {
     final maxHours = max ~/ 3600;
     final values = await ask(
       context,
-      'Open for another IP',
+      'Add IP',
       [
         const Input('Single IPv4 or IPv6 address'),
         Input('Duration in hours (0 for server default)', value: '24'),
@@ -1370,9 +1370,12 @@ class _GrantsPageState extends State<GrantsPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text('Open for another IP · TCP ${widget.port}')),
+    appBar: AppBar(title: Text('Temporary access · TCP ${widget.port}')),
     body: SafeArea(
-      child: ListView(
+      child: RefreshIndicator(
+        onRefresh: () async { if (!busy) await run(); },
+        child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.all(16),
         children: [
           if (busy) const LinearProgressIndicator(),
@@ -1382,14 +1385,11 @@ class _GrantsPageState extends State<GrantsPage> {
               style: TextStyle(color: Theme.of(context).colorScheme.error),
             ),
           if (notice != null) Text(notice!),
-          FilledButton(
-            onPressed: busy ? null : grant,
-            child: const Text('Open for another IP'),
-          ),
-          OutlinedButton(
-            onPressed: busy ? null : () => run(),
-            child: const Text('Refresh grants'),
-          ),
+          Row(children: [
+            Expanded(child: Text('Allowed IP addresses', style: Theme.of(context).textTheme.titleMedium)),
+            FilledButton.icon(onPressed: busy ? null : grant, icon: const Icon(Icons.add), label: const Text('Add IP')),
+          ]),
+          const SizedBox(height: 8),
           if (!busy && error == null && objects(data, 'entries').isEmpty)
             const Text('No active grants.'),
           for (final entry in objects(data, 'entries'))
@@ -1399,34 +1399,23 @@ class _GrantsPageState extends State<GrantsPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(entry['ip'] as String),
+                    Row(children: [
+                      Expanded(child: Text(entry['ip'] as String, style: Theme.of(context).textTheme.titleMedium)),
+                      IconButton(tooltip: 'Renew for 24 hours', onPressed: busy ? null : () => update(entry['ip'] as String, false), icon: const Icon(Icons.refresh)),
+                      IconButton(tooltip: 'Revoke access', onPressed: busy ? null : () => update(entry['ip'] as String, true), icon: Icon(Icons.delete_outline, color: Theme.of(context).colorScheme.error)),
+                    ]),
                     Text(
                       'Expires ${formatMobileDate(entry['expires_at'])}',
                     ),
                     if (entry['comment'] case final String comment)
                       Text(comment),
-                    Wrap(
-                      spacing: 8,
-                      children: [
-                        TextButton(
-                          onPressed: busy
-                              ? null
-                              : () => update(entry['ip'] as String, false),
-                          child: const Text('Renew for 24 hours'),
-                        ),
-                        TextButton(
-                          onPressed: busy
-                              ? null
-                              : () => update(entry['ip'] as String, true),
-                          child: const Text('Revoke'),
-                        ),
-                      ],
-                    ),
+
                   ],
                 ),
               ),
             ),
         ],
+        ),
       ),
     ),
   );
