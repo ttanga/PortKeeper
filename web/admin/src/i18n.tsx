@@ -6,7 +6,9 @@ let language = localStorage.getItem("portkeeper.language") || navigator.language
 if (!languages[language]) language = "en";
 document.documentElement.lang = language;
 const listeners = new Set<() => void>();
-export function t(key: string) { return languages[language].messages[key] ?? (en as Record<string,string>)[key] ?? key; }
+export function t(key: string, params: Record<string, string | number> = {}) { const message = languages[language].messages[key] ?? (en as Record<string,string>)[key] ?? key; return message.replace(/\{(\w+)\}/g, (match, name) => String(params[name] ?? match)); }
+export function formatDate(value: string) { const date = new Date(value); return Number.isNaN(date.getTime()) ? value : date.toLocaleString(language); }
+export function phaseLabel(phase: string) { const key = "phase_" + phase; const label = t(key); return label === key ? phase : label; }
 export function useLanguage() { return useSyncExternalStore(fn => { listeners.add(fn); return () => {listeners.delete(fn);}; }, () => language); }
 export function LanguageSelector() {
  const value = useLanguage();
