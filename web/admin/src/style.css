@@ -248,3 +248,12 @@ button.danger-text:hover:not(:disabled) { color:#fff; background:#991b1b; border
 .update-spinner { display:inline-block; width:16px; height:16px; flex:none; border:2px solid currentColor; border-right-color:transparent; border-radius:50%; animation:pk-spin .8s linear infinite; }
 button:disabled { cursor:not-allowed; }
 .update-buttons button[aria-busy="true"] { cursor:progress; opacity:.85; }
+
+.styled-port-picker { display:grid; gap:7px; max-width:520px; }
+.styled-port-picker details { position:relative; }
+.styled-port-picker summary { list-style:none; cursor:pointer; border:1px solid #30425c; background:#0d1728; border-radius:8px; padding:10px 14px; }
+.styled-port-picker summary::after { content:"▾"; float:right; }
+.styled-port-picker summary::-webkit-details-marker { display:none; }
+.styled-port-options { display:grid; gap:4px; padding:6px; border:1px solid #30425c; border-radius:8px; background:#15233a; max-height:280px; overflow:auto; }
+.styled-port-options button { text-align:left; }
+.styled-port-options button[aria-pressed="true"] { background:#2563eb; }
