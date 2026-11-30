@@ -1,9 +1,41 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:portkeeper_mobile/enrollment.dart';
 import 'package:portkeeper_mobile/portkeeper.dart';
 
 void main() {
+  test('suggested HTTPS origin follows SSH host and handles IPv6', () {
+    expect(suggestedAdminOrigin('pk.example.com'), 'https://pk.example.com:8083');
+    expect(suggestedAdminOrigin('2001:db8::1'), 'https://[2001:db8::1]:8083');
+  });
+
+  test('direct HTTPS listener port is discovered over SSH metadata', () {
+    final requested = Uri.parse('https://pk.example.com:8083');
+    expect(
+      resolveConfiguredAdminOrigin(requested, 'pk.example.com', {
+        'direct_https': true,
+        'listen_addr': ':9443',
+      }),
+      Uri.parse('https://pk.example.com:9443'),
+    );
+    expect(
+      resolveConfiguredAdminOrigin(requested, 'pk.example.com', {
+        'direct_https': false,
+        'listen_addr': '127.0.0.1:8083',
+      }),
+      requested,
+    );
+    expect(
+      resolveConfiguredAdminOrigin(
+        Uri.parse('https://admin.example.net:443'),
+        'pk.example.com',
+        {'direct_https': true, 'listen_addr': ':9443'},
+      ),
+      Uri.parse('https://admin.example.net'),
+    );
+  });
+
   test('signed payload has exact line order and the empty SHA-256', () {
     expect(
       signingPayload(

@@ -212,8 +212,16 @@ class _EnrollmentDialogState extends State<EnrollmentDialog> {
       fields[1].text = previous.origin.toString();
       fields[2].text = previous.sshHost ?? previous.origin.host;
       fields[3].text = (previous.sshPort ?? 22).toString();
+      httpsAddressManuallyEdited = true;
+    } else if (initial != null) {
+      final host = fields[2].text.trim();
+      httpsAddressManuallyEdited = fields[1].text.trim().isNotEmpty &&
+          host.isNotEmpty &&
+          fields[1].text.trim() != suggestedAdminOrigin(host);
     }
+    if (!httpsAddressManuallyEdited) _applySuggestedAddress();
   }
+  bool httpsAddressManuallyEdited = false;
   bool useKey = false;
   bool showPassword = false;
   bool showKeyPassphrase = false;
@@ -227,6 +235,16 @@ class _EnrollmentDialogState extends State<EnrollmentDialog> {
       return address;
     }
     return 'https://$address';
+  }
+
+  void _applySuggestedAddress() {
+    final host = fields[2].text.trim();
+    if (host.isEmpty) return;
+    final suggestion = suggestedAdminOrigin(host);
+    fields[1].value = TextEditingValue(
+      text: suggestion,
+      selection: TextSelection.collapsed(offset: suggestion.length),
+    );
   }
 
   Future<void> pickPrivateKey() async {
@@ -265,6 +283,7 @@ class _EnrollmentDialogState extends State<EnrollmentDialog> {
     Widget? suffix,
     TextInputType? keyboardType,
     ValueChanged<String>? onSubmitted,
+    ValueChanged<String>? onChanged,
   }) => TextField(
     controller: fields[index],
     obscureText: secret,
@@ -274,6 +293,7 @@ class _EnrollmentDialogState extends State<EnrollmentDialog> {
     keyboardType: keyboardType,
     textCapitalization: TextCapitalization.none,
     onSubmitted: onSubmitted,
+    onChanged: onChanged,
     decoration: InputDecoration(
       labelText: label,
       hintText: hint,
@@ -298,7 +318,15 @@ class _EnrollmentDialogState extends State<EnrollmentDialog> {
             actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close'))],
           ),
         field(0, 'Server name', hint: 'My VPS'),
-        field(2, 'SSH host', hint: 'server.example.com'),
+        field(
+          2,
+          'SSH host',
+          hint: 'server.example.com',
+          keyboardType: TextInputType.url,
+          onChanged: (_) {
+            if (!httpsAddressManuallyEdited) _applySuggestedAddress();
+          },
+        ),
         field(3, 'SSH port'),
         field(4, 'SSH username'),
         const SizedBox(height: 16),
@@ -351,21 +379,20 @@ class _EnrollmentDialogState extends State<EnrollmentDialog> {
           hint: 'https://server.example.com:8083',
           keyboardType: TextInputType.url,
           onSubmitted: (value) => fields[1].text = normalizeHttpsAddress(value),
-          helper: 'Enter the host and port; https:// is added automatically if omitted.'),
+          onChanged: (_) => httpsAddressManuallyEdited = true,
+          helper: 'Suggested from SSH host; editable. https:// is added automatically if omitted.'),
         Align(
           alignment: Alignment.centerRight,
           child: TextButton.icon(
             onPressed: fields[2].text.trim().isEmpty
                 ? null
                 : () {
-                    final host = fields[2].text.trim()
-                        .replaceFirst(RegExp(r'^https?://', caseSensitive: false), '')
-                        .replaceAll(RegExp(r'/+$'), '');
-                    fields[1].text = 'https://$host:8083';
+                    httpsAddressManuallyEdited = false;
+                    _applySuggestedAddress();
                     setState(() {});
                   },
             icon: const Icon(Icons.auto_fix_high),
-            label: const Text('Use SSH host + default port (8083)'),
+            label: const Text('Reset to SSH host + default port (8083)'),
           ),
         ),
         const SizedBox(height: 12),

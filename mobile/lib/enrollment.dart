@@ -7,6 +7,42 @@ import 'package:dartssh2/dartssh2.dart';
 
 import 'portkeeper.dart';
 
+String suggestedAdminOrigin(String sshHost, {int port = 8083}) {
+  var host = sshHost.trim();
+  host = host.replaceFirst(RegExp(r'^https?://', caseSensitive: false), '');
+  host = host.replaceAll(RegExp(r'/+$'), '');
+  if (host.startsWith('[') && host.endsWith(']')) {
+    host = host.substring(1, host.length - 1);
+  }
+  final ip = InternetAddress.tryParse(host);
+  final authority = ip?.type == InternetAddressType.IPv6 ? '[$host]' : host;
+  return 'https://$authority:$port';
+}
+
+Uri resolveConfiguredAdminOrigin(
+  Uri requested,
+  String sshHost,
+  Json diagnostics,
+) {
+  if (diagnostics['direct_https'] != true) return requested;
+  final listenAddress = diagnostics['listen_addr'];
+  if (listenAddress is! String) return requested;
+  final separator = listenAddress.lastIndexOf(':');
+  if (separator < 0) return requested;
+  final configuredPort = int.tryParse(listenAddress.substring(separator + 1));
+  if (configuredPort == null || configuredPort < 1 || configuredPort > 65535) {
+    return requested;
+  }
+  var normalizedHost = sshHost.trim().toLowerCase();
+  if (normalizedHost.startsWith('[') && normalizedHost.endsWith(']')) {
+    normalizedHost = normalizedHost.substring(1, normalizedHost.length - 1);
+  }
+  if (requested.host.toLowerCase() != normalizedHost || requested.port != 8083) {
+    return requested;
+  }
+  return requested.replace(port: configuredPort);
+}
+
 const verifiedInstallCommand = r'''
 set -eu
 umask 077
@@ -296,9 +332,14 @@ fi
         'Enable the admin listener and provision HTTPS before enrollment.',
       );
     }
+    final effectiveOrigin = resolveConfiguredAdminOrigin(
+      origin,
+      host,
+      diagnostics,
+    );
     progress('Verifying HTTPS server identity');
     final certificate = await selectEnrollmentCertificate(
-      origin, diagnostics['certificate_pem'] as String?,
+      effectiveOrigin, diagnostics['certificate_pem'] as String?,
     );
 
     progress('Registering the device public key');
@@ -322,7 +363,7 @@ fi
     enrolledDevice = (registration['device'] as Json)['id'] as String;
     final profile = ServerProfile(
       label: label,
-      origin: origin,
+      origin: effectiveOrigin,
       alias: alias,
       serverID: registration['server_id'] as String,
       deviceID: enrolledDevice,

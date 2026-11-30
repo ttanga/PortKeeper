@@ -80,7 +80,11 @@ func main() {
 		return
 	}
 	if *bootstrapInfo {
-		result := map[string]any{"admin_enabled": cfg.Admin.Enabled, "direct_https": cfg.Admin.HTTPS}
+		result := map[string]any{
+			"admin_enabled": cfg.Admin.Enabled,
+			"direct_https":  cfg.Admin.HTTPS,
+			"listen_addr":   cfg.Admin.ListenAddr,
+		}
 		if cfg.Admin.HTTPS {
 			data, err := os.ReadFile(cfg.Admin.TLSCertFile)
 			if err != nil {
