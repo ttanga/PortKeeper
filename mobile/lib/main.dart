@@ -1649,10 +1649,10 @@ class _RegistryPageState extends State<RegistryPage> {
                   onTap: busy ? null : () => editPermissions(client: client),
                   trailing: PopupMenuButton<String>(
                     enabled: !busy,
-                    itemBuilder: (_) => const [
-                      PopupMenuItem(value: 'edit', child: Text('Edit')),
-                      PopupMenuItem(value: 'rotate', child: Text('Rotate secret')),
-                      PopupMenuItem(value: 'revoke', child: Text('Revoke')),
+                    itemBuilder: (context) => [
+                      const PopupMenuItem(value: 'edit', child: Text('Edit')),
+                      const PopupMenuItem(value: 'rotate', child: Text('Rotate secret')),
+                      PopupMenuItem(value: 'revoke', child: Text('Revoke', style: TextStyle(color: Theme.of(context).colorScheme.error))),
                     ],
                     onSelected: (action) async {
                       if (action == 'edit') {
