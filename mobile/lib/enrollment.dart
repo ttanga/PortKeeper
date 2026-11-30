@@ -304,27 +304,57 @@ Future<ServerProfile> enroll({
     }
     await command('command -v systemctl', 'systemd is required, but systemctl was not found.');
     await command('systemctl show -p SystemState', 'systemd is installed but not responding correctly.');
-    progress('Installing or updating PortKeeper and configuring HTTPS');
-    final installOutput = await command(
-      verifiedInstallCommandFor(origin),
-      'Signed installation or HTTPS setup failed.',
-      timeout: const Duration(minutes: 15),
-      onProgress: progress,
-    );
-    final outputLines = installOutput.split('\n');
-    final metadataLine = outputLines.where((line) => line.startsWith('PK_RESULT:')).lastOrNull;
-    final cliLine = outputLines.where((line) => line.startsWith('PK_CLI:')).lastOrNull;
-    if (metadataLine == null || cliLine == null) {
-      throw const FormatException('Installer did not return the server HTTPS certificate metadata.');
+    Json diagnostics;
+    Uri effectiveOrigin;
+    if (release.isNotEmpty) {
+      progress('Installing or updating PortKeeper and configuring HTTPS');
+      final installOutput = await command(
+        verifiedInstallCommandFor(origin),
+        'Signed installation or HTTPS setup failed.',
+        timeout: const Duration(minutes: 15),
+        onProgress: progress,
+      );
+      final outputLines = installOutput.split('\\n');
+      final metadataLine = outputLines.where((line) => line.startsWith('PK_RESULT:')).lastOrNull;
+      final cliLine = outputLines.where((line) => line.startsWith('PK_CLI:')).lastOrNull;
+      if (metadataLine == null || cliLine == null) {
+        throw const FormatException('Installer did not return the server HTTPS certificate metadata.');
+      }
+      cli = cliLine.substring('PK_CLI:'.length);
+      diagnostics = jsonDecode(metadataLine.substring('PK_RESULT:'.length)) as Json;
+      effectiveOrigin = origin;
+    } else {
+      final installation = await command(r'''
+if test -x /apps/golang/PortKeeper/portkeeper; then
+  printf apps
+elif test -x /app/golang/PortKeeper/portkeeper; then
+  printf app
+else
+  exit 1
+fi
+''', 'PortKeeper was not found in a supported installation path.');
+      if (installation != 'app' && installation != 'apps') {
+        throw const FormatException('Unexpected PortKeeper installation path.');
+      }
+      final base = '/$installation/golang/PortKeeper';
+      final config = await command(
+        'if test -r /var/lib/portkeeper/config/config.yaml; then '
+            'printf state; elif test -r $base/config.yaml; then printf app; else exit 1; fi',
+        'PortKeeper configuration was not found.',
+      );
+      cli =
+          '$base/portkeeper -config ${config == 'state' ? '/var/lib/portkeeper/config/config.yaml' : '$base/config.yaml'}';
+      diagnostics = jsonDecode(
+        await command(
+          '$cli -bootstrap-info',
+          'This PortKeeper version does not support secure device enrollment.',
+        ),
+      ) as Json;
+      effectiveOrigin = resolveConfiguredAdminOrigin(origin, host, diagnostics);
     }
-    cli = cliLine.substring('PK_CLI:'.length);
-    final diagnostics = jsonDecode(metadataLine.substring('PK_RESULT:'.length)) as Json;
     if (diagnostics['admin_enabled'] != true || diagnostics['direct_https'] != true) {
-      throw const FormatException('The installer did not enable the HTTPS administration listener.');
+      throw const FormatException('The HTTPS administration listener is not enabled.');
     }
-
-
-    final effectiveOrigin = origin;
     progress('Verifying HTTPS server identity');
     final certificate = await selectEnrollmentCertificate(
       effectiveOrigin, diagnostics['certificate_pem'] as String?,
