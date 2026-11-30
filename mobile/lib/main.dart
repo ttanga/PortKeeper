@@ -551,7 +551,13 @@ class _HomeState extends State<Home> {
           const Flexible(child: Text('PortKeeper', overflow: TextOverflow.ellipsis)),
         ]),
         actions: [
-          if (profiles.isNotEmpty && tab != 1)
+          if (tab == 1 || profile == null)
+            IconButton(
+              tooltip: 'Add server',
+              onPressed: onboarding != null || loading ? null : () => add(true),
+              icon: const Icon(Icons.add),
+            ),
+          if (profiles.isNotEmpty && tab != 1 && profile != null)
             SizedBox(
               width: 152,
               child: DropdownButton<ServerProfile>(
@@ -623,19 +629,13 @@ class _HomeState extends State<Home> {
                     },
                     child: ListView(
                       physics: const AlwaysScrollableScrollPhysics(),
-                      padding: const EdgeInsets.all(16),
+                      padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
                       children: [
                         if (profiles.isEmpty)
-                          const Text('Add a server to begin.'),
-                        Align(
-                          alignment: Alignment.centerRight,
-                          child: IconButton(
-                            tooltip: 'Add server',
-                            onPressed: onboarding != null ? null : () => add(true),
-                            icon: const Icon(Icons.add),
+                          const Padding(
+                            padding: EdgeInsets.all(8),
+                            child: Text('Add a server to begin.'),
                           ),
-                        ),
-                        const SizedBox(height: 12),
                         for (final p in profiles)
                           ProfileTile(
                             key: ValueKey(p.alias),
