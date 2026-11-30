@@ -323,6 +323,7 @@ export default function App() {
             <label className="wide">{t("state_file")}<input value={config.state_file} disabled /></label>
           </div>
         </section>
+          <section className="panel"><h2>{t("tls_certificates")}</h2><p className="muted">{t("tls_shared_reload_help")}</p><div className="form-grid"><label className="wide">{t("tls_cert_path")}<input value={config.admin.tls_cert_file} disabled={!config.admin.https} onChange={e => setConfig({...config, admin:{...config.admin,tls_cert_file:e.target.value}})} /></label><label className="wide">{t("tls_key_path")}<input value={config.admin.tls_key_file} disabled={!config.admin.https} onChange={e => setConfig({...config, admin:{...config.admin,tls_key_file:e.target.value}})} /></label></div></section>
           <div className="footer-actions"><button className="secondary" onClick={loadConfig} disabled={busy}>{t("discard_changes")}</button><button onClick={saveConfig} disabled={busy}>{t("save_settings")}</button></div>
         </>}
         {page === "rules" && <section className="panel">
