@@ -58,6 +58,12 @@ func configureBootstrap(configPath string, cfg portkeeper.Config, host, listenPo
 	if err := os.Mkdir(bootstrapTLS, 0750); err != nil {
 		return errors.New("could not create bootstrap TLS directory")
 	}
+	// Mkdir and WriteFile apply the process umask. The installer runs with
+	// umask 077, so explicitly restore the intended group-readable modes.
+	if err := os.Chmod(bootstrapTLS, 0750); err != nil {
+		_ = os.Remove(bootstrapTLS)
+		return errors.New("could not set bootstrap TLS directory permissions")
+	}
 	success := false
 	defer func() {
 		if !success {
@@ -112,6 +118,11 @@ func configureBootstrap(configPath string, cfg portkeeper.Config, host, listenPo
 	} {
 		if err := os.WriteFile(path, data, 0640); err != nil {
 			return err
+		}
+		// WriteFile also applies umask 077 (resulting in 0600); explicitly
+		// set 0640 before assigning root:portkeeper ownership.
+		if err := os.Chmod(path, 0640); err != nil {
+			return errors.New("could not set bootstrap TLS file permissions")
 		}
 		if err := os.Chown(path, 0, gid); err != nil {
 			return err
