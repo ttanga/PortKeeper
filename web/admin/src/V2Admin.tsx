@@ -290,6 +290,15 @@ export function ServerAdmin({ api }: { api: API }) {
   useEffect(() => { void run(refresh); }, []);
 
   const [updateAction, setUpdateAction] = useState("");
+  const updateBusy = ["queued", "checking", "installing", "recovering"].includes(update?.phase ?? "");
+  useEffect(() => {
+    if (!capabilities.includes("updater") || busy) return;
+    let active = true;
+    const timer = window.setInterval(async () => {
+      try { const status = await (await api(v2 + "/update/status")).json() as Update; if (active) setUpdate(status); } catch { /* Retry on next tick. */ }
+    }, 3000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [capabilities, busy]);
   async function requestUpdate(install: boolean) {
     if (install && !window.confirm(t("confirm_update", {version: update?.available ?? ""}))) return;
     setUpdateAction(install ? t("installing_update") : t("checking_for_updates"));
@@ -321,9 +330,8 @@ export function ServerAdmin({ api }: { api: API }) {
       <h3>{t("server_update")}</h3>
       {update && <div className="server-metrics"><div><small>{t("installed")}</small><strong>{update.installed}</strong></div><div><small>{t("available")}</small><strong>{update.available || "—"}</strong></div><div><small>{t("status")}</small><strong>{phaseLabel(update.phase)}</strong></div></div>}
       {update?.message && <p>{update.message}</p>}
-      {updateAction && <div className="update-progress" role="status"><span className="loader" />{updateAction}</div>}
       <div className="table-actions">
-        <button className="secondary compact" disabled={busy} onClick={() => void run(() => requestUpdate(false))}>{t("check_for_updates")}</button>
+        <button className="secondary compact" disabled={busy || updateBusy || !update} onClick={() => void run(() => requestUpdate(false))}>{(updateAction === t("checking_for_updates") || ["queued", "checking"].includes(update?.phase ?? "")) ? <><span className="loader" />{t("checking_for_updates")}</> : t("check_for_updates")}</button>
         <button disabled={busy || update?.phase !== "available"} onClick={() => void run(() => requestUpdate(true))}>{t("install_update")}</button>
       </div>
       {history.length > 0 && <><h4>{t("update_history_last_10")}</h4><div className="table-scroll"><table className="data-table"><thead><tr><th>{t("version")}</th><th>{t("status")}</th><th>{t("message")}</th></tr></thead><tbody>{[...history].reverse().slice(0, 10).map((entry, i) => <tr key={i}><td>{entry.installed}</td><td>{phaseLabel(entry.phase)}</td><td>{entry.message}</td></tr>)}</tbody></table></div></>}
