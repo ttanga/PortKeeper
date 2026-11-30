@@ -33,6 +33,19 @@ type AuditEvent struct {
 	Reason    string     `json:"reason,omitempty"`
 }
 
+func (s *Server) manualAuditIdentity(event *AuditEvent, r *http.Request) {
+	if registry, err := readDevices(s.store.Path); err == nil {
+		event.ActorName = registry.Devices[event.Actor].Name
+	}
+	info := strings.Map(func(c rune) rune {
+		if unicode.IsControl(c) { return -1 }
+		return c
+	}, r.UserAgent())
+	runes := []rune(info)
+	if len(runes) > 300 { runes = runes[:300] }
+	event.ClientInfo = string(runes)
+}
+
 func (s *Server) auditLocked(event AuditEvent) {
 	if s.store.Path == "" {
 		return
