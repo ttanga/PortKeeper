@@ -184,19 +184,32 @@ Future<ServerProfile> enroll({
   }) async {
     final session = await ssh.execute(text).timeout(requestTimeout);
     final output = BytesBuilder(copy: false);
+    final errors = BytesBuilder(copy: false);
     try {
       await Future.wait<void>([
         session.stdout.forEach((chunk) {
           if (output.length + chunk.length > 128 << 10) {
-            throw FormatException(error);
+            throw const FormatException('SSH command stdout exceeded 128 KiB.');
           }
           output.add(chunk);
         }),
-        session.stderr.drain<void>(),
+        session.stderr.forEach((chunk) {
+          if (errors.length + chunk.length > 128 << 10) {
+            throw const FormatException('SSH command stderr exceeded 128 KiB.');
+          }
+          errors.add(chunk);
+        }),
         session.done,
       ], eagerError: true).timeout(timeout);
-      if (session.exitCode != 0) throw FormatException(error);
-      return utf8.decode(output.takeBytes()).trim();
+      final stdoutText = utf8.decode(output.takeBytes(), allowMalformed: true).trim();
+      final stderrText = utf8.decode(errors.takeBytes(), allowMalformed: true).trim();
+      if (session.exitCode != 0) {
+        final detail = stderrText.isNotEmpty ? stderrText : stdoutText;
+        throw FormatException(
+          'Remote command failed (exit ${session.exitCode}): ${detail.isNotEmpty ? detail : error}',
+        );
+      }
+      return stdoutText;
     } finally {
       session.close();
     }
@@ -216,14 +229,20 @@ Future<ServerProfile> enroll({
     }
 
     progress('Checking the operating system and PortKeeper installation');
-    await command(
-      'test "\$(id -u)" = 0 && test "\$(uname -s)" = Linux && '
-          'case "\$(uname -m)" in x86_64|aarch64|arm64) ;; *) exit 1;; esac && '
-          'command -v systemctl >/dev/null && '
-          'systemctl show -p SystemState >/dev/null && '
-          'command -v ipset >/dev/null && command -v iptables >/dev/null && command -v ip6tables >/dev/null',
-      'Use an authorized root SSH account on supported systemd Linux.',
-    );
+    final uid = await command('id -u', 'Could not determine SSH account UID.');
+    if (uid != '0') {
+      throw const FormatException('SSH login must use root or an account with UID 0.');
+    }
+    final os = await command('uname -s', 'Could not determine remote operating system.');
+    if (os != 'Linux') {
+      throw FormatException('Unsupported operating system: $os. PortKeeper requires Linux.');
+    }
+    final architecture = await command('uname -m', 'Could not determine CPU architecture.');
+    if (!['x86_64', 'aarch64', 'arm64'].contains(architecture)) {
+      throw FormatException('Unsupported CPU architecture: $architecture.');
+    }
+    await command('command -v systemctl', 'systemd is required, but systemctl was not found.');
+    await command('systemctl show -p SystemState', 'systemd is installed but not responding correctly.');
     final installationState = await command(
       'systemctl show portkeeper.service -p LoadState --value',
       'Could not determine PortKeeper service state.',
