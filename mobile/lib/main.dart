@@ -2099,8 +2099,11 @@ class _LegacyLinksPageState extends State<LegacyLinksPage> {
     }
     if (origin.scheme == 'http' && !await confirm(context, 'Copy a plaintext link?', 'HTTP exposes this Legacy credential in transit.')) return;
     if (!mounted) return;
-    await Clipboard.setData(ClipboardData(text: origin.replace(pathSegments: [guid], query: 'client_id=').toString()));
-    if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('URL copied')));
+    final url = origin.replace(pathSegments: [guid], query: 'client_id=').toString();
+    await Clipboard.setData(ClipboardData(text: url));
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('URL copied:\n$url'), duration: const Duration(seconds: 5)),
+    );
   }
 
   @override
@@ -2120,8 +2123,16 @@ class _LegacyLinksPageState extends State<LegacyLinksPage> {
             return Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               SwitchListTile(contentPadding: EdgeInsets.zero, title: Text(rule['service_name'] as String? ?? 'Legacy link'), value: enabled, onChanged: busy ? null : (value) => change(i, enabled: value)),
               Row(children: [
-                Expanded(child: SelectableText(guid.isEmpty ? 'Not generated' : visible.contains(i) ? guid : '••••••••••••••••')),
+                Expanded(child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(guid.isEmpty ? 'Not generated' : visible.contains(i) ? guid : '••••••••••••••••', maxLines: 1, softWrap: false, style: const TextStyle(fontFamily: 'monospace', fontSize: 14)),
+                )),
                 IconButton(tooltip: visible.contains(i) ? 'Hide GUID' : 'Show GUID', onPressed: guid.isEmpty ? null : () => setState(() { if (!visible.add(i)) { visible.remove(i); } }), icon: Icon(visible.contains(i) ? Icons.visibility_off : Icons.visibility)),
+                IconButton(tooltip: 'Copy GUID', onPressed: guid.isEmpty ? null : () async {
+                  await Clipboard.setData(ClipboardData(text: guid));
+                  if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('GUID copied')));
+                }, icon: const Icon(Icons.copy), iconSize: 20),
               ]),
               Wrap(spacing: 8, children: [
                 OutlinedButton.icon(onPressed: busy || !enabled ? null : () => copy(guid), icon: const Icon(Icons.copy), label: const Text('Copy URL')),
