@@ -215,7 +215,7 @@ export function AutomationAdmin({ api, rules, origin, initialPort }: { api: API;
     {portID && <fieldset><legend>{t("allowed_clients")}</legend>
       <button className="secondary compact" onClick={() => setPortClients(active.map(c => c.id))}>{t("select_all_clients")}</button>
       {active.map(c => <label key={c.id}><input type="checkbox" checked={portClients.includes(c.id)} onChange={() => setPortClients(toggle(portClients, c.id))} /> {c.name}</label>)}
-      <button disabled={busy} onClick={() => void mutate("assign")}>{t("save_permissions")}</button>
+      <button className="compact" disabled={busy} onClick={() => void mutate("assign")}>{t("save_permissions")}</button>
     </fieldset>}
   </details>
   </section>;
@@ -242,7 +242,7 @@ export function AuditAdmin({ api }: { api: API }) {
   useEffect(() => { void search(); }, []);
   return <section className="panel">
     <h2>{t("access_log")}</h2>
-    <form className="form-grid" onSubmit={e => { e.preventDefault(); void search(); }}>
+    <form className="form-grid audit-filters" onSubmit={e => { e.preventDefault(); void search(); }}>
       {(Object.keys(filters) as (keyof typeof filters)[]).map(key => <label key={key}>{t(key)}<input value={filters[key]} onChange={e => setFilters({ ...filters, [key]: e.target.value })} /></label>)}
       <div><button>{t("filter")}</button></div>
     </form>
@@ -339,7 +339,7 @@ export function ServerAdmin({ api }: { api: API }) {
     </section>}
     <section className="server-block"><h3>{t("administrator_devices")}</h3>    {devices.length === 0 && <p className="muted">{t("no_enrolled_devices")}</p>}
     <div className="table-scroll"><table className="data-table"><thead><tr><th>{t("name")}</th><th>{t("time")}</th><th>{t("actions")}</th></tr></thead><tbody>{devices.map(device => <tr key={device.id}>
-      <td><strong>{device.name}</strong><details><summary>ID</summary><code>{device.id}</code></details></td><td>{formatDate(device.created_at)}</td><td>{device.revoked ? "· " + t("revoked") :
+      <td><strong>{device.name}</strong><details><summary>ID</summary><code>{device.id}</code></details></td><td>{formatDate(device.created_at)}</td><td className="device-actions">{device.revoked ? "· " + t("revoked") :
         <><button className="secondary compact" disabled={busy} onClick={() => { const name = window.prompt(t("device_name"), device.name)?.trim(); if (name && name !== device.name) void run(async () => { await api(v2 + "/devices/" + device.id, { method: "PUT", body: JSON.stringify({ name }) }); await refresh(); }); }}>{t("rename_device")}</button><button className="secondary compact" disabled={busy} onClick={() => {
           if (window.confirm(t("revoke_this_device_s_signed_api_access"))) void run(async () => {
             await api(v2 + "/devices/" + device.id, { method: "DELETE" });
