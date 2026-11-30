@@ -4,6 +4,7 @@ import 'dart:io' show HttpException, SocketException;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:file_selector/file_selector.dart';
 
 import 'enrollment.dart';
 import 'portkeeper.dart';
@@ -56,12 +57,14 @@ class Input {
     this.secret = false,
     this.lines = 1,
     this.helper,
+    this.pickJson = false,
   });
   final String label;
   final String value;
   final bool secret;
   final int lines;
   final String? helper;
+  final bool pickJson;
 }
 
 Future<List<String>?> ask(
@@ -87,6 +90,28 @@ class _InputDialogState extends State<InputDialog> {
   late final controllers = widget.inputs
       .map((i) => TextEditingController(text: i.value))
       .toList();
+  Future<void> pickConfiguration(int index) async {
+    try {
+      final file = await openFile(acceptedTypeGroups: const [
+        XTypeGroup(label: 'JSON configuration', extensions: ['json'], uniformTypeIdentifiers: ['public.json']),
+      ]);
+      if (file == null || !mounted) return;
+      if (await file.length() > (60 << 10)) {
+        throw const FormatException('Configuration file is too large.');
+      }
+      final bytes = await file.readAsBytes();
+      if (bytes.length > (60 << 10)) {
+        throw const FormatException('Configuration file is too large.');
+      }
+      final value = utf8.decode(bytes);
+      if (mounted) controllers[index].text = value;
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(displayError(e))),
+      );
+    }
+  }
+
   @override
   void dispose() {
     for (final c in controllers) {
@@ -113,6 +138,15 @@ class _InputDialogState extends State<InputDialog> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  if (widget.inputs[i].pickJson)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: OutlinedButton.icon(
+                        icon: const Icon(Icons.folder_open),
+                        label: const Text('Choose JSON file'),
+                        onPressed: () => pickConfiguration(i),
+                      ),
+                    ),
                   TextField(
                     controller: controllers[i],
                     obscureText: widget.inputs[i].secret,
@@ -990,7 +1024,7 @@ class _ServerViewState extends State<ServerView> {
       final input = await ask(
         context,
         'Import configuration',
-        [const Input('Portable PortKeeper JSON', lines: 8)],
+        [const Input('Portable PortKeeper JSON', lines: 8, pickJson: true)],
         message: 'Import replaces saved ports and settings. Existing matching Legacy aliases keep their GUIDs. Credentials and host-level listener settings stay separate.',
       );
       if (input == null || !mounted) return;
@@ -1094,13 +1128,17 @@ class _ServerViewState extends State<ServerView> {
     if (mounted && section == 'update') await refresh();
   }
 
-  Widget adminItem(IconData icon, String title, String subtitle, Future<void> Function() action) => ListTile(
+  Widget adminItem(IconData icon, String title, String subtitle, Future<void> Function() action) => Material(
+    key: ValueKey(title),
+    type: MaterialType.transparency,
+    child: ListTile(
     leading: Icon(icon, color: Theme.of(context).colorScheme.primary),
     title: Text(title),
     subtitle: Text(subtitle),
     trailing: const Icon(Icons.chevron_right),
     enabled: !busy,
     onTap: busy ? null : action,
+    ),
   );
 
   Widget adminGroup(String title, List<Widget> items) => Padding(
@@ -1133,7 +1171,9 @@ class _ServerViewState extends State<ServerView> {
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.all(16),
         children: [
-          if (busy) const LinearProgressIndicator(),
+          if (widget.advanced)
+            SizedBox(height: 4, child: busy ? const LinearProgressIndicator() : null)
+          else if (busy) const LinearProgressIndicator(),
           if (error != null)
             Text(
               error!,
