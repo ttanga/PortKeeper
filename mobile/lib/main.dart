@@ -696,7 +696,6 @@ class ProfileTile extends StatefulWidget {
 }
 
 class _ProfileTileState extends State<ProfileTile> {
-  late final api = PortKeeperApi(widget.profile);
   late Future<Json> fallbackStatus = checkServerStatus(widget.profile);
 
   @override
@@ -714,9 +713,6 @@ class _ProfileTileState extends State<ProfileTile> {
       final info = result.data;
       final failure = result.error;
       final denied = failure is PortKeeperError && failure.status == 401 && failure.code == 'invalid_device_signature';
-      final updater = (info?['capabilities'] as List? ?? []).contains(
-        'updater',
-      );
       final update = info?['update'] as Json?;
       final available = update != null && update['phase'] == 'available'
           ? update['available']
@@ -727,7 +723,7 @@ class _ProfileTileState extends State<ProfileTile> {
           '${widget.profile.origin}\n${denied ? 'Device authorization rejected — re-enroll via SSH' : result.hasError ? 'Offline or unavailable' : info?['version'] ?? 'Checking status'}'
           '${available == null ? '' : ' · Update $available available'}',
         ),
-        onTap: denied ? widget.onReenroll : widget.onOpen,
+        onTap: widget.onOpen,
         leading: Tooltip(
           message: denied ? 'Device authorization rejected' : result.hasError
               ? 'Server unavailable' : info != null ? 'Server available' : 'Checking server',
@@ -738,47 +734,17 @@ class _ProfileTileState extends State<ProfileTile> {
           if (available != null)
             Tooltip(message: 'Update $available available',
               child: const Icon(Icons.system_update_alt, color: Colors.amber)),
-          PopupMenuButton<String>(
-          enabled: widget.onRemove != null,
-          onSelected: (action) {
-            switch (action) {
-              case 'admin':
-                Navigator.push(context, MaterialPageRoute<void>(builder: (_) => Scaffold(
-                  appBar: AppBar(title: Text(widget.profile.label)),
-                  body: SafeArea(child: ServerView(profile: widget.profile, advanced: true, saveFavorites: () async {})),
-                ))).then((_) {
-                  if (mounted) widget.onRefreshStatus?.call();
-                });
-              case 'update':
-                Navigator.push(
-                  context,
-                  MaterialPageRoute<void>(
-                    builder: (_) => ManagementPage(api, 'update'),
-                  ),
-                ).then((_) {
-                  if (mounted) widget.onRefreshStatus?.call();
-                });
-              case 'reenroll':
-                if (denied) {
-                  widget.onReenroll?.call();
-                }
-              case 'remove':
-                widget.onRemove?.call();
-            }
-          },
-          itemBuilder: (_) => [
-            if (!denied)
-              const PopupMenuItem(value: 'admin', child: Text('Administration')),
-            if (updater)
-              const PopupMenuItem(
-                value: 'update',
-                child: Text('Server update'),
-              ),
-            if (denied && widget.onReenroll != null)
-              const PopupMenuItem(value: 'reenroll', child: Text('Re-enroll via SSH')),
-            const PopupMenuItem(value: 'remove', child: Text('Remove profile')),
-          ],
-        ),
+          if (denied && widget.onReenroll != null)
+            IconButton(
+              tooltip: 'Re-enroll via SSH',
+              onPressed: widget.onReenroll,
+              icon: const Icon(Icons.key, color: Colors.amber),
+            ),
+          IconButton(
+            tooltip: 'Remove profile',
+            onPressed: widget.onRemove,
+            icon: const Icon(Icons.delete_outline, color: Colors.red),
+          ),
         ]),
       );
     },
