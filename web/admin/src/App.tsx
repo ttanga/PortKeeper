@@ -309,7 +309,7 @@ export default function App() {
             <label>{t("default_ttl")}<input value={config.default_ttl} onChange={(e) => setConfig({ ...config, default_ttl: e.target.value })} /></label>
             <label>{t("rate_limit_requests")}<input type="number" min="1" value={config.rate_limit_requests} onChange={(e) => setConfig({ ...config, rate_limit_requests: Number(e.target.value) })} /></label>
             <label>{t("rate_limit_window")}<input value={config.rate_limit_window} onChange={(e) => setConfig({ ...config, rate_limit_window: e.target.value })} /></label>
-            <label className="wide">{t("trusted_proxies")}<textarea rows={3} spellCheck={false} placeholder={"127.0.0.1/32\n::1/128"} value={(config.trusted_proxies ?? []).join("\n")} onChange={e => setConfig({ ...config, trusted_proxies: e.target.value.split(/\r?\n/) })} /><small className="muted">{t("trusted_proxies_one_cidr_per_line_empty_ignores_x_real_ip_example_local_nginx_only_specify_proxies_you_control")}</small></label>
+            <label className="wide">{t("trusted_proxies")}<textarea rows={3} spellCheck={false} placeholder={"127.0.0.1/32\n::1/128"} value={(config.trusted_proxies ?? []).join("\n")} onChange={e => setConfig({ ...config, trusted_proxies: e.target.value.split(/\r?\n/) })} /><small className="muted">{t("trusted_proxies_one_cidr_per_line_empty_ignores_x_real_ip_example_local_nginx_only_specify_proxies_you_control")}</small><small className="muted">{t("nginx_location_header")} <code style={{overflowWrap: "anywhere"}}>proxy_set_header X-Real-IP $remote_addr;</code></small></label>
             <label className="wide">{t("state_file")}<input value={config.state_file} disabled /></label>
           </div>
         </section>
