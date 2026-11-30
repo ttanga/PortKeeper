@@ -71,6 +71,7 @@ func (s *Server) manualGrantHTTP(w http.ResponseWriter, r *http.Request, actor s
 		action = "grant"
 	}
 	event := AuditEvent{Method: "manual_" + action, Actor: actor, Verified: true, SourceIP: source.String(), Port: port, Result: "denied"}
+	s.manualAuditIdentity(&event, r)
 	if ip, parseErr := parseGrantIP(input.IP); parseErr == nil {
 		event.TargetIP = ip.String()
 	}
