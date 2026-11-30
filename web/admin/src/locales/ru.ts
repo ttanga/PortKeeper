@@ -196,5 +196,7 @@ export default {
   "update_available_open": "Доступна версия PortKeeper {version}. Перейти к обновлениям?",
   "remove_client": "Удалить клиента",
   "download_credentials": "Скачать учётные данные",
-  "download_full_config": "Скачать конфиг всех портов"
+  "download_full_config": "Скачать конфиг всех портов",
+  "server_up_to_date": "Сервер обновлён до последней версии",
+  "new_update_available": "Доступно новое обновление"
 };
