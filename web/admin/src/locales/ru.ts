@@ -200,6 +200,7 @@ export default {
   "download_full_config": "Скачать конфиг всех портов",
   "server_up_to_date": "Сервер обновлён до последней версии",
   "update_available_banner": "Доступна версия PortKeeper {version}",
+  "legacy_reload_required": "Перезагрузите конфигурацию перед изменением Legacy-доступа.",
   "new_update_available": "Доступно новое обновление",
   "tls_certificates": "TLS-сертификаты",
   "tls_cert_path": "Путь к сертификату (fullchain.pem)",
