@@ -12,5 +12,5 @@ export function phaseLabel(phase: string) { const key = "phase_" + phase; const 
 export function useLanguage() { return useSyncExternalStore(fn => { listeners.add(fn); return () => {listeners.delete(fn);}; }, () => language); }
 export function LanguageSelector() {
  const value = useLanguage();
- return <select className="language-selector" aria-label="Language / Язык" value={value} onChange={e => {language=e.target.value; localStorage.setItem("portkeeper.language",language); document.documentElement.lang=language; listeners.forEach(fn=>fn());}}>{Object.entries(languages).map(([id, item])=><option key={id} value={id}>{item.name}</option>)}</select>;
+ return <select className="language-selector" aria-label="Language / Язык" value={value} onChange={e => {language=e.target.value; localStorage.setItem("portkeeper.language",language); document.documentElement.lang=language; listeners.forEach(fn=>fn());}}><option value="en">🇬🇧 en</option><option value="ru">🇷🇺 ru</option></select>;
 }
