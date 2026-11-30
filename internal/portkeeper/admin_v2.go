@@ -183,6 +183,7 @@ func (c *adminController) currentAccessV2(w http.ResponseWriter, r *http.Request
 	}
 	event := AuditEvent{Method: "admin_current_ip", Actor: actor, Verified: true, Port: input.Port,
 		SourceIP: ip.String(), TargetIP: ip.String(), Result: "denied"}
+	s.manualAuditIdentity(&event, r)
 	defer func() { s.auditLocked(event) }()
 	entry, err := s.grantLocked(input.Port, ip, s.ttl, "", false)
 	if errors.Is(err, errGrantPort) {
