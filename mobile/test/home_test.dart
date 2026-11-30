@@ -32,7 +32,10 @@ void main() {
       'https://admin.example.net:9443',
     );
 
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Reset to SSH host + default port (8083)'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Reset to SSH host + default port (8083)'));
     await tester.pump();
     expect(
