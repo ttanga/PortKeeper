@@ -5,7 +5,7 @@
         android:usesCleartextTraffic="false"
         android:name="${applicationName}"
         android:allowBackup="false"
-        android:icon="@mipmap/ic_launcher">
+        android:icon="@drawable/portkeeper_icon">
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.exports"
