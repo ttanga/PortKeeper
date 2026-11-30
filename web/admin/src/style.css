@@ -257,3 +257,15 @@ button:disabled { cursor:not-allowed; }
 .styled-port-options { display:grid; gap:4px; padding:6px; border:1px solid #30425c; border-radius:8px; background:#15233a; max-height:280px; overflow:auto; }
 .styled-port-options button { text-align:left; }
 .styled-port-options button[aria-pressed="true"] { background:#2563eb; }
+
+.manual-grant-form { display:grid; grid-template-columns:minmax(130px,1fr) minmax(140px,1fr) minmax(140px,1.4fr) auto; gap:10px; align-items:end; }
+.manual-grant-form > * { min-width:0; }
+.manual-grant-form .styled-port-picker { position:relative; }
+.manual-grant-form .styled-port-options { position:absolute; z-index:10; left:0; right:0; }
+.manual-grant-form > button { min-height:40px; white-space:nowrap; }
+.temporary-grants td { vertical-align:middle; }
+.temporary-grants .table-actions { gap:8px; }
+.compact-cidr { height:64px; min-height:48px; overflow-y:auto; resize:vertical; }
+.cidr-count { font:inherit; font-variant-numeric:tabular-nums; }
+@media(max-width:850px){ .manual-grant-form { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+@media(max-width:480px){ .manual-grant-form { grid-template-columns:1fr; } }
