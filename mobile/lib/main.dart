@@ -55,11 +55,13 @@ class Input {
     this.value = '',
     this.secret = false,
     this.lines = 1,
+    this.helper,
   });
   final String label;
   final String value;
   final bool secret;
   final int lines;
+  final String? helper;
 }
 
 Future<List<String>?> ask(
@@ -116,6 +118,8 @@ class _InputDialogState extends State<InputDialog> {
                 enableSuggestions: false,
                 decoration: InputDecoration(
                   labelText: widget.inputs[i].label,
+                  helperText: widget.inputs[i].helper,
+                  helperMaxLines: 12,
                   border: const OutlineInputBorder(),
                 ),
               ),
@@ -838,6 +842,7 @@ class _ServerViewState extends State<ServerView> {
           Input(
             aliases.length == 1 ? 'Permanent CIDRs' : 'Permanent CIDRs ${i + 1}',
             value: ((aliases[i]['allowed_networks'] as List?) ?? []).join('\n'),
+            helper: 'One CIDR per line. Examples: 192.168.1.0/24 (network), 203.0.113.10/32 (single IPv4), 2001:db8::10/128 (single IPv6). Empty means no permanent access. Temporary access is separate.',
             lines: 3,
           ),
 
@@ -1120,6 +1125,9 @@ class _ServerViewState extends State<ServerView> {
           Input(
             'Trusted proxy CIDRs',
             value: (config['trusted_proxies'] as List? ?? []).join('\n'),
+            helper: 'One trusted proxy CIDR per line. Local Nginx: 127.0.0.1/32 or ::1/128, depending on the backend connection. In the Nginx location block add:\n'
+                r'proxy_set_header X-Real-IP $remote_addr;'
+                '\nRestrict backend access to the trusted proxy. Only trust proxies you control. Empty ignores X-Real-IP.',
             lines: 3,
           ),
           Input(
