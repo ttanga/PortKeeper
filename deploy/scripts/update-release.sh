@@ -107,6 +107,8 @@ installed=$(running_version || true)
 [[ "$installed" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || installed=
 available=
 notes=
+# Preserve the last verified release on transient discovery failures.
+previous_available=$(sed -n 's/.*"available":"\(v[0-9]*\.[0-9]*\.[0-9]*\)".*/\1/p' "$status/current.json" 2>/dev/null || true)
 if [[ -f "$job/interrupted" ]]; then
   if [[ "$(cat "$job/interrupted")" == committed ]]; then
     available=$(cat "$job/backup/target-version")
@@ -154,6 +156,7 @@ finish() {
     if [[ -f "$job/interrupted" && "$(cat "$job/interrupted")" != committed ]]; then
       rollback || true
     elif [[ ! -f "$job/interrupted" ]]; then
+      available=$previous_available
       updater_status failed 'Release verification or preparation failed.'
     fi
   fi
