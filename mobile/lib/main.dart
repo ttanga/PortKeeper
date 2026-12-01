@@ -640,6 +640,128 @@ class _EnrollmentProgressState extends State<EnrollmentProgress> {
   );
 }
 
+class TLSProgress extends StatefulWidget {
+  const TLSProgress({super.key, required this.run});
+  final Future<void> Function(ValueChanged<String>) run;
+
+  @override
+  State<TLSProgress> createState() => _TLSProgressState();
+}
+
+class _TLSProgressState extends State<TLSProgress> {
+  final scroll = ScrollController();
+  final steps = <String>['Preparing TLS certificate change'];
+  bool running = true;
+  bool succeeded = false;
+  String? failure;
+  bool rolledBack = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(execute());
+    });
+  }
+
+  void scrollToEnd() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && scroll.hasClients) {
+        unawaited(scroll.animateTo(scroll.position.maxScrollExtent,
+          duration: const Duration(milliseconds: 200), curve: Curves.easeOut));
+      }
+    });
+  }
+
+  Future<void> execute() async {
+    try {
+      await widget.run((value) {
+        if (!mounted || steps.last == value) return;
+        setState(() => steps.add(value));
+        scrollToEnd();
+      });
+      if (!mounted) return;
+      setState(() {
+        succeeded = true;
+      });
+    } on TLSRolledBack catch (e) {
+      if (mounted) setState(() { rolledBack = true; failure = e.message; });
+    } catch (e) {
+      if (mounted) setState(() => failure = displayError(e));
+    } finally {
+      if (mounted) {
+        setState(() => running = false);
+        scrollToEnd();
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    scroll.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+    canPop: !running && !succeeded,
+    child: Scaffold(
+      appBar: AppBar(title: const Text('TLS certificate change'), automaticallyImplyLeading: !running && !succeeded),
+      body: SafeArea(child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (running) const LinearProgressIndicator(),
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Text(running ? 'Updating TLS certificate…' : succeeded ? 'TLS update completed' : rolledBack ? 'Previous TLS settings restored' : 'TLS update not confirmed',
+              style: Theme.of(context).textTheme.titleLarge),
+          ),
+          Expanded(child: ListView(
+            controller: scroll,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            children: [
+              for (var i = 0; i < steps.length; i++)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 9),
+                  child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    SizedBox(width: 24, height: 24, child:
+                      i < steps.length - 1 || succeeded
+                        ? const Icon(Icons.check_circle_outline, color: Colors.green)
+                        : running
+                          ? const Padding(padding: EdgeInsets.all(3), child: CircularProgressIndicator(strokeWidth: 2))
+                          : Icon(rolledBack ? Icons.undo : Icons.error_outline, color: rolledBack ? Colors.orange : Theme.of(context).colorScheme.error)),
+                    const SizedBox(width: 12),
+                    Expanded(child: Text(steps[i], style: TextStyle(
+                      color: i < steps.length - 1 || succeeded ? Colors.green : null,
+                    ))),
+                  ]),
+                ),
+              if (failure != null)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  child: SelectableText(failure!, style: TextStyle(color: rolledBack ? Colors.orange : Theme.of(context).colorScheme.error)),
+                ),
+              if (rolledBack)
+                const ListTile(leading: Icon(Icons.undo, color: Colors.orange), title: Text('Rollback confirmed. Previous certificate retained.')),
+              if (succeeded)
+                const ListTile(leading: Icon(Icons.check_circle, color: Colors.green),
+                  title: Text('New certificate confirmed and saved')),
+            ],
+          )),
+          if (!running)
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: FilledButton(
+                onPressed: () => Navigator.pop(context, succeeded),
+                child: Text(succeeded ? 'Done' : 'Close'),
+              ),
+            ),
+        ],
+      )),
+    ),
+  );
+}
+
 class Home extends StatefulWidget {
   const Home({super.key});
   @override
@@ -1502,12 +1624,9 @@ class _ServerViewState extends State<ServerView> {
     await operation(() async {
       final rotation = TLSRotation(api, widget.saveFavorites);
       if (widget.profile.pendingCertificate != null) {
-        await rotation.confirmPending();
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('TLS certificate confirmed.')),
-          );
-        }
+        await Navigator.push<bool>(context, MaterialPageRoute<bool>(
+          builder: (_) => TLSProgress(run: (progress) => rotation.confirmPending(progress: progress)),
+        ));
         return;
       }
       final result = await api.call('GET', 'settings');
@@ -1541,12 +1660,9 @@ class _ServerViewState extends State<ServerView> {
         ),
       );
       if (approved != true || !mounted) return;
-      await rotation.apply(cert, key);
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('TLS certificate updated and confirmed.')),
-        );
-      }
+      await Navigator.push<bool>(context, MaterialPageRoute<bool>(
+        builder: (_) => TLSProgress(run: (progress) => rotation.apply(cert, key, progress: progress)),
+      ));
     });
   }
 
