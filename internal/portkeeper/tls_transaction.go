@@ -28,7 +28,7 @@ func (settings tlsSettings) apply(admin *AdminConfig) {
 	admin.TLSKeyFile = settings.KeyFile
 }
 
-const tlsConfirmationTimeout = 120 * time.Second
+const tlsConfirmationTimeout = 30 * time.Second
 
 type tlsTransaction struct {
 	ID string `json:"id"`
@@ -148,6 +148,9 @@ func ManagedTLSChange(action string) error {
 			return fmt.Errorf("TLS certificate changed")
 		}
 		return replaceTLSConfig(path, tx.Previous, tx.Next)
+	case "pending":
+		if tx.expired(time.Now()) { return fmt.Errorf("TLS confirmation expired") }
+		return nil
 	case "rollback":
 		return replaceTLSConfig(path, tx.Next, tx.Previous)
 	default:
