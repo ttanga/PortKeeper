@@ -150,6 +150,31 @@ if [[ -f "$job/interrupted" ]]; then
   exit
 fi
 incoming=$root/requests/request
+# Recover an interrupted TLS operation before processing unrelated requests.
+# A still-queued TLS request must be processed normally.
+tls_journal=$state/config/config.yaml.tls-active.json
+if [[ -e "$tls_journal" ]] && ! { [[ -f "$incoming" && ! -L "$incoming" ]] && [[ "$(stat -c '%s' "$incoming")" -le 128 ]] && grep -Fxq tls-apply "$incoming"; }; then
+  available=$previous_available
+  updater_status recovering 'Recovering interrupted TLS transaction.'
+  if systemctl stop portkeeper.service &&
+     { [[ ! -e "$tls_journal" ]] || runuser -u portkeeper -- "$install_root/portkeeper" -tls-local-change rollback; } &&
+     systemctl start portkeeper.service; then
+    if [[ -z "$installed" ]]; then
+      for _ in {1..15}; do
+        installed=$(running_version || true)
+        [[ "$installed" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] && break
+        sleep 1
+      done
+    fi
+    if [[ "$installed" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] && healthy "$installed"; then
+      runuser -u portkeeper -- rm -f -- "$tls_journal"
+      updater_status rolled_back 'Interrupted TLS transaction recovered.'
+      exit 0
+    fi
+  fi
+  updater_status failed 'Interrupted TLS transaction requires recovery.'
+  exit 1
+fi
 if [[ ! -e "$incoming" && ! -L "$incoming" ]]; then
   if grep -Eq '"phase":"(checking|installing|recovering)"' "$status/current.json"; then
     updater_status failed 'An interrupted operation did not change the running release.'
@@ -197,7 +222,7 @@ if [[ "$intent" == tls-apply ]]; then
     fi
   fi
   updater_status recovering 'Restoring previous TLS configuration.'
-  if systemctl stop portkeeper.service && tls_helper rollback && systemctl start portkeeper.service && healthy "$installed"; then
+  if systemctl stop portkeeper.service && { [[ ! -e "$tls_journal" ]] || tls_helper rollback; } && systemctl start portkeeper.service && healthy "$installed"; then
     runuser -u portkeeper -- rm -f -- "$state/config/config.yaml.tls-active.json"
     updater_status rolled_back 'Previous TLS configuration restored.'
   else
