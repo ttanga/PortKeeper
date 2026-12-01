@@ -59,6 +59,8 @@ func (c *adminController) v2Admin(w http.ResponseWriter, r *http.Request, actor 
 		c.validateTLSHTTP(w, r)
 	case len(path) == 2 && path[0] == "tls" && path[1] == "prepare":
 		c.prepareTLSHTTP(w, r)
+	case len(path) == 2 && path[0] == "tls" && path[1] == "apply":
+		c.applyTLSHTTP(w, r)
 	case len(path) == 1 && path[0] == "settings":
 		c.settingsHTTP(w, r)
 	case len(path) == 1 && path[0] == "transfer":
@@ -664,4 +666,75 @@ func (c *adminController) prepareTLSHTTP(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	writeAdminJSON(w, http.StatusOK, map[string]any{"transaction_id": tx.ID, "fingerprint": fingerprint, "expires_at": tx.Deadline, "phase": "prepared"})
+}
+
+func (c *adminController) applyTLSHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		v2Error(w, http.StatusMethodNotAllowed, "method_not_allowed")
+		return
+	}
+	var input struct { ID string `json:"transaction_id"` }
+	if decodeV2(w, r, &input) != nil || input.ID == "" {
+		v2Error(w, http.StatusBadRequest, "invalid_tls_payload")
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.service.store.Path != managedStatePath || c.configPath != "/var/lib/portkeeper/config/config.yaml" {
+		v2Error(w, http.StatusServiceUnavailable, "managed_updater_unavailable")
+		return
+	}
+	active := c.configPath + ".tls-active.json"
+	if _, err := os.Lstat(active); !os.IsNotExist(err) {
+		v2Error(w, http.StatusConflict, "tls_transaction_in_progress")
+		return
+	}
+	tx, err := readTLSTransaction(c.configPath + ".tls-prepared.json")
+	if err != nil || tx.ID != input.ID || tx.expired(time.Now()) {
+		v2Error(w, http.StatusConflict, "tls_transaction_invalid")
+		return
+	}
+	cfg, _, err := LoadConfig(c.configPath)
+	if err != nil || captureTLS(cfg.Admin) != tx.Previous {
+		v2Error(w, http.StatusConflict, "tls_configuration_changed")
+		return
+	}
+	status, err := readUpdateStatus(updateRoot)
+	if err != nil {
+		v2Error(w, http.StatusServiceUnavailable, "managed_updater_unavailable")
+		return
+	}
+	switch status.Phase {
+	case "queued", "checking", "installing", "recovering":
+		v2Error(w, http.StatusConflict, "update_in_progress")
+		return
+	}
+	tx.Deadline = time.Now().Add(tlsConfirmationTimeout)
+	if err := writeTLSTransaction(active, tx); err != nil {
+		v2Error(w, http.StatusInternalServerError, "tls_prepare_failed")
+		return
+	}
+	requestPath := filepath.Join(updateRoot, "requests", "request")
+	temp, err := os.CreateTemp(filepath.Dir(requestPath), ".request-*")
+	if err == nil {
+		defer os.Remove(temp.Name())
+		_, err = temp.WriteString("tls-apply\n")
+		err = errors.Join(err, temp.Sync(), temp.Close())
+		if err == nil {
+			err = os.Link(temp.Name(), requestPath)
+		}
+	}
+	if err != nil {
+		if removeErr := os.Remove(active); removeErr != nil {
+			v2Error(w, http.StatusInternalServerError, "tls_journal_cleanup_failed")
+			return
+		}
+		if os.IsExist(err) {
+			v2Error(w, http.StatusConflict, "update_in_progress")
+		} else {
+			v2Error(w, http.StatusServiceUnavailable, "update_request_failed")
+		}
+		return
+	}
+	writeAdminJSON(w, http.StatusAccepted, map[string]any{"transaction_id": tx.ID, "phase": "queued", "expires_at": tx.Deadline})
 }
