@@ -18,6 +18,12 @@ import UIKit
         switch call.method {
         case "deviceName":
           result(self.deviceModelName())
+        case "loadKnownSSHHosts":
+          result(UserDefaults.standard.string(forKey: "portkeeper.knownSSHHosts") ?? "{}")
+        case "saveKnownSSHHosts":
+          guard let hosts = args["hosts"] as? String else { throw NativeError.invalid }
+          UserDefaults.standard.set(hosts, forKey: "portkeeper.knownSSHHosts")
+          result(true)
         case "load":
           result(UserDefaults.standard.string(forKey: "portkeeper.profiles") ?? "[]")
         case "save":

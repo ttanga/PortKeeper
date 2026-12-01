@@ -94,7 +94,11 @@ verify_arch() {
 cd "$tmp"
 download() {
   curl -q --proto '=https' --proto-redir '=https' --fail --silent --show-error --location \
-    --max-redirs 5 --connect-timeout 8 --max-time 90 "$@"
+    --max-redirs 5 --connect-timeout 8 --max-time 90 "$@" || {
+    local code=$?
+    printf 'Release download failed (curl exit %s): %s\n' "$code" "$*" >&2
+    return "$code"
+  }
 }
 progress "Verifying signed release $release_tag"
 download "$base/checksums.txt" --max-filesize 32768 -o checksums.txt

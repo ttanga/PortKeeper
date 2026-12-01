@@ -5,6 +5,29 @@ import 'package:portkeeper_mobile/main.dart';
 import 'package:portkeeper_mobile/portkeeper.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('trusted SSH hosts persist separately from profiles', () async {
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    var stored = '{}';
+    messenger.setMockMethodCallHandler(native, (call) async {
+      if (call.method == 'loadKnownSSHHosts') return stored;
+      if (call.method == 'saveKnownSSHHosts') {
+        stored = (call.arguments as Map)['hosts'] as String;
+        return true;
+      }
+      fail('Unexpected native call ${call.method}');
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(native, null));
+    final key = sshHostKey('SERVER.example.com', 22);
+    await saveKnownSSHHosts({key: 'SHA256:fixture'});
+    expect((await loadKnownSSHHosts())[sshHostKey('server.example.com', 22)],
+        'SHA256:fixture');
+    expect((await loadKnownSSHHosts())[sshHostKey('server.example.com', 2222)],
+        isNull);
+  });
+
   testWidgets('SSH host prefills an editable HTTPS address', (tester) async {
     await tester.pumpWidget(
       const MaterialApp(home: EnrollmentDialog()),

@@ -112,6 +112,20 @@ Future<void> saveProfiles(List<ServerProfile> profiles) async {
   if (saved != true) throw StateError('Could not save server profiles.');
 }
 
+String sshHostKey(String host, int port) => jsonEncode([host.trim().toLowerCase(), port]);
+
+Future<Map<String, String>> loadKnownSSHHosts() async {
+  final raw = await native.invokeMethod<String>('loadKnownSSHHosts') ?? '{}';
+  return (jsonDecode(raw) as Map).cast<String, String>();
+}
+
+Future<void> saveKnownSSHHosts(Map<String, String> hosts) async {
+  final saved = await native.invokeMethod<bool>('saveKnownSSHHosts', {
+    'hosts': jsonEncode(hosts),
+  });
+  if (saved != true) throw StateError('Could not save trusted SSH hosts.');
+}
+
 String signingPayload({
   required String serverID,
   required String bootID,

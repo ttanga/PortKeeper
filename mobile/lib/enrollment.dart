@@ -57,7 +57,11 @@ KB5FIX0E102KdS6AGmUKzIsc4Ek1nXa5QpopQiiIq3woHOjMaZMGnNaj9A==
 -----END PUBLIC KEY-----
 PORTKEEPER_KEY
 download() {
-  curl -q --proto '=https' --proto-redir '=https' -fsSL --max-redirs 5 --max-time 60 "$@"
+  curl -q --proto '=https' --proto-redir '=https' -fsSL --max-redirs 5 --max-time 60 "$@" || {
+    code=$?
+    printf 'GitHub download failed (curl exit %s): %s\n' "$code" "$*" >&2
+    return "$code"
+  }
 }
 effective=$(download --max-filesize 1048576 -o /dev/null -w '%{url_effective}' https://github.com/ttanga/PortKeeper/releases/latest)
 tag=${effective##*/}

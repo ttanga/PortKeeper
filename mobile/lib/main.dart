@@ -568,7 +568,11 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         host, sshPort, values[4].trim(),
       );
       if (!mounted) return;
-      if (profiles.any(
+      final knownHosts = await loadKnownSSHHosts();
+      if (!mounted) return;
+      final hostKey = sshHostKey(host, sshPort);
+      final savedFingerprint = knownHosts[hostKey];
+      if ((savedFingerprint != null && savedFingerprint != fingerprint) || profiles.any(
         (p) =>
             p.sshHost == host.toLowerCase() &&
             p.sshPort == sshPort &&
@@ -578,7 +582,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           'The SSH fingerprint differs from the saved host. Verify an intentional host-key rotation before replacing the saved profile.',
         );
       }
-      final knownHost = profiles.any(
+      final knownHost = savedFingerprint == fingerprint || profiles.any(
         (p) => p.sshHost == host.toLowerCase() &&
             p.sshPort == sshPort && p.sshFingerprint == fingerprint,
       );
@@ -593,6 +597,11 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         );
         if (!trusted || !mounted) return;
       }
+      if (savedFingerprint == null) {
+        knownHosts[hostKey] = fingerprint;
+        await saveKnownSSHHosts(knownHosts);
+      }
+      if (!mounted) return;
       final profile = await enroll(
         label: values[0].trim(),
         origin: verifiedOrigin(values[1]),
