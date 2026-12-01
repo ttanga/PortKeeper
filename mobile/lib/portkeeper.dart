@@ -378,18 +378,20 @@ class TLSRotation {
   final PortKeeperApi api;
   final Future<void> Function() persist;
 
-  Future<void> apply(String certFile, String keyFile) async {
+  Future<void> apply(String certFile, String keyFile, {void Function(String)? progress}) async {
     final profile = api.profile;
     if (profile.pendingCertificate != null) {
       throw const FormatException('A TLS transaction is already pending.');
     }
     final paths = {'tls_cert_file': certFile, 'tls_key_file': keyFile};
+    progress?.call('Validating certificate and private key');
     final validated = await api.call('POST', 'tls/validate', body: paths);
     final certificate = validated['certificate'] as String;
     final fingerprint = sha256.convert(pemCertificateBytes(certificate)).toString();
     if (validated['fingerprint'] != fingerprint) {
       throw const FormatException('TLS fingerprint mismatch.');
     }
+    progress?.call('Preparing TLS transaction');
     final prepared = await api.call('POST', 'tls/prepare', body: {
       ...paths, 'fingerprint': fingerprint,
     });
@@ -397,6 +399,7 @@ class TLSRotation {
     if (prepared['fingerprint'] != fingerprint || id.isEmpty) {
       throw const FormatException('Invalid TLS transaction.');
     }
+    progress?.call('Saving both trusted certificates');
     profile.pendingCertificate = certificate;
     profile.tlsTransactionID = id;
     try {
@@ -408,20 +411,22 @@ class TLSRotation {
     }
     // A lost response does not establish whether the worker accepted apply.
     // Keep both pins and attempt confirmation even if the connection drops.
+    progress?.call('Requesting server restart');
     try {
       await api.call('POST', 'tls/apply', body: {'transaction_id': id});
     } catch (_) {
-      // Confirmation below is the authoritative success condition.
+      progress?.call('Restart response unavailable; checking actual server state');
     }
-    await confirmPending();
+    await confirmPending(progress: progress);
   }
 
-  Future<void> confirmPending() async {
+  Future<void> confirmPending({void Function(String)? progress}) async {
     final profile = api.profile;
     final certificate = profile.pendingCertificate;
     final id = profile.tlsTransactionID;
     if (certificate == null || id == null) return;
     final fingerprint = sha256.convert(pemCertificateBytes(certificate)).toString();
+    progress?.call('Waiting for HTTPS with the new certificate and signed confirmation');
     final clock = Stopwatch()..start();
     while (clock.elapsed < const Duration(seconds: 60)) {
       Json result;
@@ -448,7 +453,7 @@ class TLSRotation {
             profile.tlsTransactionID = id;
             rethrow;
           }
-          throw const FormatException('The server restored the previous TLS settings.');
+          throw const TLSRolledBack();
         }
         await Future<void>.delayed(const Duration(milliseconds: 500));
         continue;
@@ -456,6 +461,7 @@ class TLSRotation {
       if (result['phase'] != 'confirmed' || result['transaction_id'] != id) {
         throw const FormatException('Invalid TLS confirmation response.');
       }
+      progress?.call('Server confirmation received; saving new trusted certificate');
       final previous = profile.certificate;
       profile.certificate = certificate;
       profile.pendingCertificate = null;
@@ -472,4 +478,8 @@ class TLSRotation {
     }
     throw const FormatException('TLS confirmation unavailable. Both certificates remain trusted; server rollback is not yet verified.');
   }
+}
+
+class TLSRolledBack extends FormatException {
+  const TLSRolledBack() : super('The server restored the previous TLS settings.');
 }
