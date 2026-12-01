@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'package:crypto/crypto.dart';
 import 'dart:typed_data';
 
@@ -129,7 +130,13 @@ String verifiedInstallCommandFor(Uri origin, {required bool openAdminPort}) =>
         .replaceAll('__ADMIN_PORT__', shellWord(origin.port.toString()))
         .replaceAll('__OPEN_ADMIN_PORT__', openAdminPort ? ' --open-admin-port' : '');
 
-Future<String> discoverSSHHostKey(String host, int port, String user) async {
+Future<List<SSHKeyPair>> _unlockSSHKey(String pem, String passphrase) =>
+    Isolate.run(() => SSHKeyPair.fromPem(pem, passphrase.isEmpty ? null : passphrase));
+
+Future<String> discoverSSHHostKey(String host, int port, String user) =>
+    Isolate.run(() => _discoverSSHHostKey(host, port, user));
+
+Future<String> _discoverSSHHostKey(String host, int port, String user) async {
   if (host.isEmpty || port < 1 || port > 65535 ||
       !RegExp(r'^[A-Za-z0-9_.-]{1,64}$').hasMatch(user)) {
     throw const FormatException('Enter a valid SSH host, port and username.');
@@ -230,21 +237,19 @@ Future<ServerProfile> enroll({
       'Enter the SSH host and its verified OpenSSH SHA256 fingerprint.',
     );
   }
-  progress('Verifying the SSH host key');
   bool matchedHost = false;
   List<SSHKeyPair>? identities;
   if (privateKey.isNotEmpty) {
     try {
-      identities = SSHKeyPair.fromPem(
-        privateKey,
-        passphrase.isEmpty ? null : passphrase,
-      );
+      progress('Unlocking SSH private key');
+      identities = await _unlockSSHKey(privateKey, passphrase);
     } catch (_) {
       throw const FormatException(
         'The SSH private key or passphrase is invalid or unsupported.',
       );
     }
   }
+  progress('Verifying the SSH host key');
   final ssh = SSHClient(
     await SSHSocket.connect(host, sshPort, timeout: requestTimeout),
     username: user,

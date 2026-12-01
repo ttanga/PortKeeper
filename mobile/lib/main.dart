@@ -413,12 +413,14 @@ class _EnrollmentDialogState extends State<EnrollmentDialog> {
             ),
           )
         else ...[
-          field(7, 'SSH private key (PEM)', lines: 3),
+          const SizedBox(height: 12),
           OutlinedButton.icon(
             onPressed: pickingKey ? null : pickPrivateKey,
             icon: const Icon(Icons.folder_open),
             label: const Text('Load key from file'),
           ),
+          const SizedBox(height: 8),
+          field(7, 'SSH private key (PEM)', lines: 3),
           if (keyFileError != null)
             Text(keyFileError!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
           field(8, 'Key passphrase (optional)', secret: !showKeyPassphrase, suffix: IconButton(
