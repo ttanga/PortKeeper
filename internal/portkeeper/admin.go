@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"net/url"
 	"os"
@@ -165,6 +166,7 @@ func NewAdminHandler(configPath string, service *Server) (http.Handler, error) {
 func newAdminHandler(configPath string, service *Server, credentialsPath string) (http.Handler, error) {
 	data, err := os.ReadFile(credentialsPath)
 	if os.IsNotExist(err) {
+		log.Print("Browser administration unavailable: administrator credentials are missing; create an administrator with -admin-create and restart PortKeeper. Device API remains enabled.")
 		controller := &adminController{configPath: configPath, service: service}
 		mux := http.NewServeMux()
 		mux.Handle(adminPrefix, service.signedAdmin(controller.v2Admin))
