@@ -1506,22 +1506,29 @@ class _ServerViewState extends State<ServerView> {
             'State file ${config['state_file']}',
       );
       if (values == null || !mounted) return;
-      await api.call(
-        'PUT',
-        'settings',
-        body: {
-          'revision': result['revision'],
-          'config': {
-            ...config,
-            'public_base_url': values[0].trim(),
-            'default_ttl': values[1].trim(),
-            'rate_limit_requests': int.tryParse(values[2]) ?? -1,
-            'rate_limit_window': values[3].trim(),
-            'trusted_proxies': lines(values[4]),
-            'firewall': {'protected_interfaces': values[5].split(',').map((v) => v.trim()).where((v) => v.isNotEmpty).toList()},
-          },
-        },
-      );
+      final changes = <String, dynamic>{};
+      final candidates = <String, dynamic>{
+        'public_base_url': values[0].trim(),
+        'default_ttl': values[1].trim(),
+        'rate_limit_requests': int.tryParse(values[2]) ?? -1,
+        'rate_limit_window': values[3].trim(),
+        'trusted_proxies': lines(values[4]),
+      };
+      for (final entry in candidates.entries) {
+        final previous = config[entry.key] ?? (entry.key == 'trusted_proxies' ? [] : '');
+        if (jsonEncode(previous) != jsonEncode(entry.value)) {
+          changes[entry.key] = entry.value;
+        }
+      }
+      final interfaces = values[5].split(',').map((v) => v.trim()).where((v) => v.isNotEmpty).toList();
+      if (jsonEncode(firewall['protected_interfaces'] ?? []) != jsonEncode(interfaces)) {
+        changes['firewall'] = {'protected_interfaces': interfaces};
+      }
+      if (changes.isEmpty) return;
+      await api.call('PATCH', 'settings', body: {
+        'revision': result['revision'],
+        'config': changes,
+      });
     });
   }
 

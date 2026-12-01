@@ -154,7 +154,20 @@ class PortKeeperError implements Exception {
   final String code;
 
   @override
-  String toString() => '$code (HTTP $status)';
+  String toString() {
+    const messages = {
+      'protected_interface_not_found': 'A protected network interface does not exist on the server.',
+      'invalid_protected_interface': 'Invalid protected interface name (loopback is not allowed).',
+      'duplicate_protected_interface': 'Protected interface names must be unique.',
+      'invalid_trusted_proxies': 'Trusted proxies must be valid CIDRs.',
+      'invalid_public_base_url': 'Public API URL must be an absolute HTTP(S) URL without a path, query or fragment.',
+      'invalid_default_ttl': 'Default TTL must be a positive duration, for example 24h.',
+      'invalid_rate_limit_requests': 'Rate limit requests must be at least 1.',
+      'invalid_rate_limit_window': 'Rate limit window must be a positive duration, for example 1m.',
+      'invalid_settings_payload': 'The server rejected the settings request format.',
+    };
+    return '${messages[code] ?? code} (HTTP $status)';
+  }
 }
 
 String displayError(Object error) {

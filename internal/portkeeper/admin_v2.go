@@ -403,20 +403,54 @@ func (c *adminController) settingsHTTP(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
 		writeAdminJSON(w, http.StatusOK, map[string]any{"revision": revision, "config": cfg})
-	case http.MethodPut:
+	case http.MethodPatch, http.MethodPut:
+		next := cfg
+		if r.Method == http.MethodPatch {
+			var change struct {
+				Revision string `json:"revision"`
+				Config struct {
+					PublicBaseURL *string `json:"public_base_url"`
+					DefaultTTL *string `json:"default_ttl"`
+					RateLimitRequests *int `json:"rate_limit_requests"`
+					RateLimitWindow *string `json:"rate_limit_window"`
+					TrustedProxies *[]string `json:"trusted_proxies"`
+					Firewall *struct {
+						ProtectedInterfaces *[]string `json:"protected_interfaces"`
+					} `json:"firewall"`
+				} `json:"config"`
+			}
+			if decodeV2(w, r, &change) != nil {
+				v2Error(w, http.StatusBadRequest, "invalid_settings_payload")
+				return
+			}
+			if change.Revision != revision {
+				v2Error(w, http.StatusConflict, "revision_conflict")
+				return
+			}
+			p := change.Config
+			if p.PublicBaseURL != nil { next.PublicBaseURL = *p.PublicBaseURL }
+			if p.DefaultTTL != nil { next.DefaultTTL = *p.DefaultTTL }
+			if p.RateLimitRequests != nil { next.RateLimitRequests = *p.RateLimitRequests }
+			if p.RateLimitWindow != nil { next.RateLimitWindow = *p.RateLimitWindow }
+			if p.TrustedProxies != nil { next.TrustedProxies = *p.TrustedProxies }
+			if p.Firewall != nil && p.Firewall.ProtectedInterfaces != nil {
+				next.Firewall.ProtectedInterfaces = *p.Firewall.ProtectedInterfaces
+			}
+		} else {
 		var change struct {
 			Revision string `json:"revision"`
 			Config   Config `json:"config"`
 		}
 		if decodeV2(w, r, &change) != nil || change.Config.Access != nil {
-			v2Error(w, http.StatusBadRequest, "invalid_settings")
+			v2Error(w, http.StatusBadRequest, "invalid_settings_payload")
 			return
 		}
 		if change.Revision != revision {
 			v2Error(w, http.StatusConflict, "revision_conflict")
 			return
 		}
-		next := change.Config
+		next = change.Config
+		}
 		next.Version, next.Access = cfg.Version, rules
 		next.ListenAddr, next.StateFile = cfg.ListenAddr, cfg.StateFile
 		next.Admin.Enabled, next.Admin.ListenAddr = cfg.Admin.Enabled, cfg.Admin.ListenAddr
