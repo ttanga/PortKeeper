@@ -669,7 +669,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     }
     inspectingUpdates = true;
     try {
-      final available = <ServerProfile, String>{};
+      final available = Map<ServerProfile, String>.of(updateNotices);
       final snapshot = List<ServerProfile>.of(profiles);
       final checks = {for (final profile in snapshot) profile.alias: checkServerStatus(profile)};
       setState(() => serverStatuses.addAll(checks));
@@ -677,6 +677,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         try {
           final info = await checks[profile.alias]!;
           final update = info['update'];
+          if (!info.containsKey('update_error')) {
+            available.removeWhere((p, _) => p.alias == profile.alias);
+          }
           if (update is Map && update['phase'] == 'available' && update['available'] is String) {
             final version = update['available'] as String;
             available[profile] = version;
@@ -1079,6 +1082,8 @@ class _ProfileTileState extends State<ProfileTile> {
   late Future<Json> fallbackStatus = checkServerStatus(widget.profile);
   Json? lastInfo;
   Object? lastFailure;
+  Json? lastUpdate;
+  Object? lastVersion;
 
   @override
   void didUpdateWidget(covariant ProfileTile oldWidget) {
@@ -1086,6 +1091,8 @@ class _ProfileTileState extends State<ProfileTile> {
     if (oldWidget.profile.alias != widget.profile.alias) {
       lastInfo = null;
       lastFailure = null;
+      lastUpdate = null;
+      lastVersion = null;
       fallbackStatus = checkServerStatus(widget.profile);
     }
   }
@@ -1095,13 +1102,20 @@ class _ProfileTileState extends State<ProfileTile> {
     future: widget.status ?? fallbackStatus,
     builder: (context, result) {
       if (result.connectionState == ConnectionState.done) {
-        lastInfo = result.data;
+        final fresh = result.data;
+        if (fresh != null) {
+          if (lastVersion != fresh['version'] || !fresh.containsKey('update_error')) {
+            lastUpdate = fresh['update'] as Json?;
+          }
+          lastVersion = fresh['version'];
+          lastInfo = fresh;
+        }
         lastFailure = result.error;
       }
       final info = lastInfo;
       final failure = lastFailure;
       final denied = failure is PortKeeperError && failure.status == 401 && failure.code == 'invalid_device_signature';
-      final update = info?['update'] as Json?;
+      final update = lastUpdate;
       final available = update != null && update['phase'] == 'available'
           ? update['available']
           : null;
