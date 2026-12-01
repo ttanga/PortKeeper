@@ -170,6 +170,16 @@ Future<String?> selectEnrollmentCertificate(Uri origin, String? pem) async {
           sha256.convert(response.certificate!.der) != sha256.convert(pemCertificateBytes(pin)))) {
         throw const FormatException('The HTTPS certificate differs from the SSH certificate.');
       }
+      if (response.statusCode == 404) {
+        final body = await utf8.decoder.bind(response).join().timeout(requestTimeout);
+        final decoded = jsonDecode(body);
+        if (decoded is Map && decoded['error'] == 'enrollment_required') {
+          // A fresh server has no device registry until SSH registration.
+          // TLS identity has already been verified above.
+          return;
+        }
+        throw FormatException('The HTTPS enrollment endpoint is unavailable (HTTP 404): ${origin.replace(path: '/api/v2/admin/challenge')}.');
+      }
       if (response.statusCode != 200) {
         throw FormatException('The HTTPS enrollment endpoint is unavailable (HTTP ${response.statusCode}): ${origin.replace(path: '/api/v2/admin/challenge')}.');
       }
