@@ -28,7 +28,7 @@ func (settings tlsSettings) apply(admin *AdminConfig) {
 	admin.TLSKeyFile = settings.KeyFile
 }
 
-const tlsConfirmationTimeout = 30 * time.Second
+const tlsConfirmationTimeout = 60 * time.Second
 
 type tlsTransaction struct {
 	ID string `json:"id"`
