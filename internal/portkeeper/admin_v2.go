@@ -458,7 +458,26 @@ func (c *adminController) settingsHTTP(w http.ResponseWriter, r *http.Request) {
 		next.Admin = cfg.Admin
 		next, ttl, err := ValidateConfig(next)
 		if err != nil {
-			v2Error(w, http.StatusBadRequest, "invalid_settings")
+			code := "invalid_settings"
+			switch {
+			case strings.HasPrefix(err.Error(), "protected interface "):
+				code = "protected_interface_not_found"
+			case strings.HasPrefix(err.Error(), "invalid protected interface "):
+				code = "invalid_protected_interface"
+			case strings.HasPrefix(err.Error(), "duplicate protected interface "):
+				code = "duplicate_protected_interface"
+			case strings.HasPrefix(err.Error(), "trusted_proxies"):
+				code = "invalid_trusted_proxies"
+			case strings.HasPrefix(err.Error(), "public_base_url"):
+				code = "invalid_public_base_url"
+			case strings.HasPrefix(err.Error(), "default_ttl"):
+				code = "invalid_default_ttl"
+			case strings.HasPrefix(err.Error(), "rate_limit_requests"):
+				code = "invalid_rate_limit_requests"
+			case strings.HasPrefix(err.Error(), "rate_limit_window"):
+				code = "invalid_rate_limit_window"
+			}
+			v2Error(w, http.StatusBadRequest, code)
 			return
 		}
 		if err := c.persistConfig(next, ttl, true); err != nil {
