@@ -171,7 +171,7 @@ Future<String?> selectEnrollmentCertificate(Uri origin, String? pem) async {
         throw const FormatException('The HTTPS certificate differs from the SSH certificate.');
       }
       if (response.statusCode != 200) {
-        throw const FormatException('The HTTPS enrollment endpoint is unavailable.');
+        throw FormatException('The HTTPS enrollment endpoint is unavailable (HTTP ${response.statusCode}): ${origin.replace(path: '/api/v2/admin/challenge')}.');
       }
       await response.drain<void>().timeout(requestTimeout);
     } finally {
