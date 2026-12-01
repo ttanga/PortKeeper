@@ -183,10 +183,11 @@ class _InputDialogState extends State<InputDialog> {
 }
 
 class EnrollmentDialog extends StatefulWidget {
-  const EnrollmentDialog({super.key, this.previous, this.initialValues, this.failure});
+  const EnrollmentDialog({super.key, this.previous, this.initialValues, this.failure, this.onContinue});
   final ServerProfile? previous;
   final List<String>? initialValues;
   final String? failure;
+  final Future<bool> Function(List<String>, ValueChanged<String>)? onContinue;
 
   @override
   State<EnrollmentDialog> createState() => _EnrollmentDialogState();
@@ -199,6 +200,7 @@ class _EnrollmentDialogState extends State<EnrollmentDialog> {
   @override
   void initState() {
     super.initState();
+    submissionError = widget.failure;
     final initial = widget.initialValues;
     if (initial != null && initial.length == fields.length) {
       for (var i = 0; i < fields.length; i++) {
@@ -234,6 +236,33 @@ class _EnrollmentDialogState extends State<EnrollmentDialog> {
   bool showKeyPassphrase = false;
   bool pickingKey = false;
   String? keyFileError;
+  String? submissionError;
+  String? submissionProgress;
+  bool submitting = false;
+
+  Future<void> submit() async {
+    if (submitting) return;
+    fields[1].text = normalizeHttpsAddress(fields[1].text);
+    final result = fields.map((c) => c.text).toList();
+    result[9] = openAdminPort.toString();
+    final callback = widget.onContinue;
+    if (callback == null) {
+      Navigator.pop(context, result);
+      return;
+    }
+    setState(() { submitting = true; submissionError = null; submissionProgress = 'Preparing enrollment'; });
+    try {
+      final success = await callback(result, (value) {
+        if (mounted) setState(() => submissionProgress = value);
+      });
+      if (success && mounted) Navigator.pop(context);
+    } catch (e) {
+      if (mounted) setState(() => submissionError = displayError(e));
+    } finally {
+      for (var i = 6; i <= 8; i++) { result[i] = ''; }
+      if (mounted) setState(() { submitting = false; submissionProgress = null; });
+    }
+  }
 
   String normalizeHttpsAddress(String value) {
     final address = value.trim();
@@ -322,7 +351,9 @@ class _EnrollmentDialogState extends State<EnrollmentDialog> {
   );
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) => PopScope(
+    canPop: !submitting,
+    child: Scaffold(
     appBar: AppBar(title: Text(widget.previous == null ? 'Add server' : 'Re-enroll server')),
     body: SafeArea(child: ListView(
       padding: const EdgeInsets.all(16),
@@ -330,11 +361,18 @@ class _EnrollmentDialogState extends State<EnrollmentDialog> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (widget.failure != null)
+        if (submissionError != null)
           MaterialBanner(
-            content: Text(widget.failure!),
-            actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close'))],
+            content: Text(submissionError!),
+            actions: [TextButton(onPressed: () => setState(() => submissionError = null), child: const Text('Close'))],
           ),
+        if (submissionProgress != null) ...[
+          const LinearProgressIndicator(),
+          Text(submissionProgress!),
+        ],
+        AbsorbPointer(absorbing: submitting, child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
         field(0, 'Server name', hint: 'My VPS'),
         field(
           2,
@@ -432,6 +470,8 @@ class _EnrollmentDialogState extends State<EnrollmentDialog> {
           ),
         ),
         const SizedBox(height: 12),
+          ],
+        )),
       ],
     )],
     )),
@@ -439,20 +479,15 @@ class _EnrollmentDialogState extends State<EnrollmentDialog> {
       padding: const EdgeInsets.all(16),
       child: Row(mainAxisAlignment: MainAxisAlignment.end, children: [
       TextButton(
-        onPressed: () => Navigator.pop(context),
+        onPressed: submitting ? null : () => Navigator.pop(context),
         child: const Text('Cancel'),
       ),
       FilledButton(
-        onPressed: pickingKey ? null : () {
-          fields[1].text = normalizeHttpsAddress(fields[1].text);
-          final result = fields.map((c) => c.text).toList();
-          result[9] = openAdminPort.toString();
-          Navigator.pop(context, result);
-        },
+        onPressed: pickingKey || submitting ? null : submit,
         child: const Text('Continue'),
       ),
     ]))),
-  );
+  ));
 }
 
 class Home extends StatefulWidget {
@@ -547,11 +582,16 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   }
 
   Future<void> add(bool install, {ServerProfile? previous}) async {
-    final values = await Navigator.push<List<String>>(
+    await Navigator.push<void>(
       context,
-      MaterialPageRoute(builder: (_) => EnrollmentDialog(previous: previous)),
+      MaterialPageRoute(builder: (_) => EnrollmentDialog(
+        previous: previous,
+        onContinue: (values, progress) => submitEnrollment(install, values, progress, previous: previous),
+      )),
     );
-    if (values == null || !mounted) return;
+  }
+
+  Future<bool> submitEnrollment(bool install, List<String> values, ValueChanged<String> progress, {ServerProfile? previous}) async {
     setState(() {
       onboarding = 'Preparing enrollment';
       error = null;
@@ -567,9 +607,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       final fingerprint = await discoverSSHHostKey(
         host, sshPort, values[4].trim(),
       );
-      if (!mounted) return;
+      if (!mounted) return false;
       final knownHosts = await loadKnownSSHHosts();
-      if (!mounted) return;
+      if (!mounted) return false;
       final hostKey = sshHostKey(host, sshPort);
       final savedFingerprint = knownHosts[hostKey];
       if ((savedFingerprint != null && savedFingerprint != fingerprint) || profiles.any(
@@ -595,13 +635,13 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           'from your trusted server console before confirming. '
           'No SSH credentials have been sent.',
         );
-        if (!trusted || !mounted) return;
+        if (!trusted || !mounted) return false;
       }
       if (savedFingerprint == null) {
         knownHosts[hostKey] = fingerprint;
         await saveKnownSSHHosts(knownHosts);
       }
-      if (!mounted) return;
+      if (!mounted) return false;
       final profile = await enroll(
         label: values[0].trim(),
         origin: verifiedOrigin(values[1]),
@@ -616,6 +656,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         release: install ? 'latest' : '',
         installerSHA256: '',
         progress: (value) {
+          progress(value);
           if (mounted) setState(() => onboarding = value);
         },
       );
@@ -654,21 +695,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           tab = 0;
         });
       }
-    } catch (e) {
-      if (mounted) {
-        final retryValues = List<String>.from(values);
-        setState(() => error = null);
-        await Navigator.push<void>(
-          context,
-          MaterialPageRoute(
-            builder: (_) => EnrollmentDialog(
-              previous: previous,
-              initialValues: retryValues,
-              failure: displayError(e),
-            ),
-          ),
-        );
-      }
+      return true;
     } finally {
       for (var i = 6; i <= 8; i++) {
         values[i] = '';
