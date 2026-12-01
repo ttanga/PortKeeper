@@ -61,6 +61,8 @@ func (c *adminController) v2Admin(w http.ResponseWriter, r *http.Request, actor 
 		c.prepareTLSHTTP(w, r)
 	case len(path) == 2 && path[0] == "tls" && path[1] == "apply":
 		c.applyTLSHTTP(w, r)
+	case len(path) == 2 && path[0] == "tls" && path[1] == "confirm":
+		c.confirmTLSHTTP(w, r)
 	case len(path) == 1 && path[0] == "settings":
 		c.settingsHTTP(w, r)
 	case len(path) == 1 && path[0] == "transfer":
@@ -737,4 +739,37 @@ func (c *adminController) applyTLSHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeAdminJSON(w, http.StatusAccepted, map[string]any{"transaction_id": tx.ID, "phase": "queued", "expires_at": tx.Deadline})
+}
+
+func (c *adminController) confirmTLSHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		v2Error(w, http.StatusMethodNotAllowed, "method_not_allowed")
+		return
+	}
+	var input struct {
+		ID string `json:"transaction_id"`
+		Fingerprint string `json:"fingerprint"`
+	}
+	if decodeV2(w, r, &input) != nil || r.TLS == nil {
+		v2Error(w, http.StatusBadRequest, "invalid_tls_payload")
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	active := c.configPath + ".tls-active.json"
+	tx, err := readTLSTransaction(active)
+	if err != nil || tx.ID != input.ID || tx.expired(time.Now()) || tx.Fingerprint != input.Fingerprint {
+		v2Error(w, http.StatusConflict, "tls_transaction_invalid")
+		return
+	}
+	cfg, _, err := LoadConfig(c.configPath)
+	if err != nil || captureTLS(cfg.Admin) != tx.Next {
+		v2Error(w, http.StatusConflict, "tls_configuration_changed")
+		return
+	}
+	if err := os.Remove(active); err != nil {
+		v2Error(w, http.StatusInternalServerError, "tls_confirm_failed")
+		return
+	}
+	writeAdminJSON(w, http.StatusOK, map[string]string{"phase":"confirmed","transaction_id":tx.ID})
 }
