@@ -258,6 +258,19 @@ done
 "$updater/work/worker" --initialize-status "$release_tag"
 systemctl daemon-reload
 fi
+# Provision browser credentials without exposing the password in arguments or output.
+if [[ ! -e "$state/admin.json" && ! -L "$state/admin.json" ]]; then
+  progress "Creating browser administrator"
+  password_file=/root/portkeeper-admin.txt
+  if [[ -e "$password_file" || -L "$password_file" ]]; then
+    [[ -f "$password_file" && ! -L "$password_file" && $(stat -c '%u:%a' "$password_file") == 0:600 ]] || { echo "Unsafe administrator password file; operator review required." >&2; exit 1; }
+  else
+    (set -C; umask 077; openssl rand -hex 16 > "$password_file")
+  fi
+  "$app/portkeeper" -admin-create -admin-user admin < "$password_file"
+  systemctl reset-failed portkeeper.service
+  systemctl restart portkeeper.service
+fi
 progress "Checking the administration HTTPS configuration"
 bootstrap_info=$("$app/portkeeper" -config "$config" -bootstrap-info)
 if ! grep -Eq '"admin_enabled"[[:space:]]*:[[:space:]]*true' <<<"$bootstrap_info"; then
@@ -282,7 +295,7 @@ for _ in {1..20}; do
   fi
   sleep 1
 done
-(( healthy )) || { echo "PortKeeper failed its local health check after HTTPS setup." >&2; exit 1; }
+(( healthy )) || { echo "PortKeeper failed its local health check after HTTPS setup. Inspect: journalctl -u portkeeper.service -n 50 --no-pager" >&2; exit 1; }
 bootstrap_info=$("$app/portkeeper" -config "$config" -bootstrap-info)
 admin_listen_port=$(sed -nE 's/.*"listen_addr"[[:space:]]*:[[:space:]]*"[^"]*:([0-9]+)".*/\1/p' <<<"$bootstrap_info")
 [[ "$admin_listen_port" =~ ^[0-9]{1,5}$ ]] && ((10#$admin_listen_port >= 1 && 10#$admin_listen_port <= 65535 )) || {
@@ -319,6 +332,6 @@ progress "HTTPS is ready; returning the public certificate"
 systemctl enable --now portkeeper-update.path portkeeper-update.timer
 progress "Server installation and HTTPS bootstrap completed"
 echo "Installed PortKeeper $release_tag. Configuration: $config"
-if [[ "$mode" == install ]]; then
-  echo "Create browser administrator if needed: $app/portkeeper -config $config -admin-create -admin-user admin"
+if [[ -f /root/portkeeper-admin.txt && ! -L /root/portkeeper-admin.txt ]]; then
+  echo "Initial browser administrator password: /root/portkeeper-admin.txt (root only; remove after retrieval)."
 fi
