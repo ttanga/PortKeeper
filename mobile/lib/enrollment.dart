@@ -57,18 +57,32 @@ KB5FIX0E102KdS6AGmUKzIsc4Ek1nXa5QpopQiiIq3woHOjMaZMGnNaj9A==
 -----END PUBLIC KEY-----
 PORTKEEPER_KEY
 download() {
-  curl -q --proto '=https' --proto-redir '=https' -fsSL --max-redirs 5 --max-time 60 "$@" || {
-    code=$?
-    printf 'GitHub download failed (curl exit %s): %s\n' "$code" "$*" >&2
-    return "$code"
-  }
+  attempt=1
+  while :; do
+    if curl -q --proto '=https' --proto-redir '=https' -fsSL --max-redirs 5 --max-time 60 -H 'Cache-Control: no-cache' "$@"; then
+      return 0
+    else
+      code=$?
+    fi
+    case "$code" in
+      5|6|7|18|22|28|52|55|56) ;;
+      *) break ;;
+    esac
+    test "$attempt" -lt 3 || break
+    sleep "$attempt"
+    attempt=$((attempt + 1))
+  done
+  printf 'GitHub download failed after %s attempt(s) (curl exit %s): %s\n' "$attempt" "$code" "$*" >&2
+  return "$code"
 }
 effective=$(download --max-filesize 1048576 -o /dev/null -w '%{url_effective}' https://github.com/ttanga/PortKeeper/releases/latest)
 tag=${effective##*/}
 printf '%s\n' "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'
 test "$effective" = "https://github.com/ttanga/PortKeeper/releases/tag/$tag"
 base="https://github.com/ttanga/PortKeeper/releases/download/$tag"
+progress "Downloading checksums.txt"
 download --max-filesize 32768 "$base/checksums.txt" -o checksums.txt
+progress "Downloading checksums.txt.sig"
 download --max-filesize 8192 "$base/checksums.txt.sig" -o checksums.txt.sig
 openssl dgst -sha256 -verify trusted.pem -signature checksums.txt.sig checksums.txt
 grep -Fxq "# version $tag" checksums.txt
@@ -85,6 +99,7 @@ elif test "$state" != not-found && test "$state" != loaded; then
 fi
 hash=$(awk '$2 == "install.sh" {print $1}' checksums.txt)
 printf '%s\n' "$hash" | grep -Eq '^[0-9a-f]{64}$'
+progress "Downloading install.sh"
 download --max-filesize 262144 "$base/install.sh" -o install.sh
 printf '%s  install.sh\n' "$hash" | sha256sum -c --strict -
 install -d -o root -g root -m 0755 /etc/portkeeper
