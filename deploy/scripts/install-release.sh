@@ -52,7 +52,7 @@ if (("${#missing_firewall[@]}" > 0)); then
     exit 1
   fi
 fi
-for program in curl openssl sha256sum iptables ip6tables ipset flock systemctl runuser od tar; do
+for program in curl openssl sha256sum iptables ip6tables ipset flock systemctl runuser od tar python3; do
   command -v "$program" >/dev/null 2>&1 || { echo "Required command '$program' is still missing after dependency installation." >&2; exit 1; }
 done
 app=/apps/golang/PortKeeper
@@ -78,6 +78,10 @@ if [[ "$load_state" == loaded ]]; then
 elif [[ "$load_state" != not-found || -e "$app" || -e "$legacy" || -e "$state" || -e "$updater" ]]; then
   echo "Partial or unsupported installation state requires operator review." >&2
   exit 1
+fi
+previous_version=
+if [[ "$mode" == migrate ]]; then
+  previous_version=$(curl -q --unix-socket /run/portkeeper/health.sock --max-time 3 --noproxy '*' -fsS http://localhost/health || true)
 fi
 # Reuse a healthy managed installation of exactly this release.
 reuse=0
@@ -251,10 +255,7 @@ mv -fT /usr/local/libexec/portkeeper-update.new /usr/local/libexec/portkeeper-up
 for extension in service path timer; do
   install -m 0644 "portkeeper-update.$extension" "/etc/systemd/system/portkeeper-update.$extension"
 done
-if [[ ! -e "$updater/status/current.json" ]]; then
-  printf '{"phase":"idle","installed":""}\n' > initial-status.json
-  install -m 0644 initial-status.json "$updater/status/current.json"
-fi
+"$updater/work/worker" --initialize-status "$release_tag"
 systemctl daemon-reload
 fi
 progress "Checking the administration HTTPS configuration"
@@ -308,6 +309,9 @@ if (( open_admin_port )); then
   fi
 else
   progress "Public UFW rule not requested; leaving host firewall unchanged"
+fi
+if (( ! reuse )) && [[ "$mode" == migrate && "$previous_version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$previous_version" != "$release_tag" ]]; then
+  "$updater/work/worker" --record-install "$release_tag"
 fi
 printf 'PK_CLI:%s -config %s\n' "$app/portkeeper" "$config"
 printf 'PK_RESULT:%s\n' "$bootstrap_info"

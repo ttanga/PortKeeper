@@ -9,6 +9,66 @@ state=/var/lib/portkeeper
 health=/run/portkeeper/health.sock
 trust=/etc/portkeeper/release-trust.pem
 base=https://github.com/ttanga/PortKeeper/releases
+# Shared writer. The installer already holds the installation lock.
+write_status() {
+  python3 - "$status" "$@" <<'PY'
+import datetime
+import json
+import os
+import pathlib
+import sys
+import tempfile
+
+root = pathlib.Path(sys.argv[1])
+phase, installed, available, message, notes = sys.argv[2:]
+entry = dict(phase=phase, installed=installed, available=available,
+             message=message, notes=notes,
+             time=datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
+
+def write(path, value):
+    fd, tmp = tempfile.mkstemp(dir=root)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            json.dump(value, stream, ensure_ascii=True, separators=(",", ":"))
+            stream.write("\n")
+            stream.flush()
+            os.fchmod(stream.fileno(), 0o644)
+            os.fsync(stream.fileno())
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+
+if phase == "succeeded":
+    path = root / "history.json"
+    try:
+        history = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(history, list) or any(not isinstance(x, dict) for x in history):
+            raise ValueError("Invalid history structure")
+    except FileNotFoundError:
+        history = []
+    except (ValueError, UnicodeError):
+        # Preserve damaged data for operator recovery.
+        backup = root / ("history.invalid." + str(datetime.datetime.now(datetime.timezone.utc).timestamp()))
+        os.link(path, backup)
+        print("Invalid update history preserved at " + str(backup), file=sys.stderr)
+        history = []
+    if not history or history[-1].get("installed") != installed:
+        history.append(entry)
+    write(path, history[-10:])
+write(root / "current.json", entry)
+PY
+}
+if [[ "${1:-}" == --record-install ]]; then
+  [[ $# == 2 && "$2" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 2
+  write_status succeeded "$2" "$2" 'The installer completed and passed local health checks.' ''
+  exit
+fi
+if [[ "${1:-}" == --initialize-status ]]; then
+  [[ $# == 2 && "$2" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 2
+  [[ -e "$status/current.json" ]] || write_status idle "$2" '' '' ''
+  exit
+fi
 install_root=$(cat /etc/portkeeper/install-root)
 case "$install_root" in /app/golang/PortKeeper|/apps/golang/PortKeeper) ;; *) exit 1;; esac
 case "$(uname -m)" in x86_64) arch=amd64;; aarch64|arm64) arch=arm64;; *) exit 1;; esac
@@ -24,33 +84,7 @@ exec 9>/run/lock/portkeeper-install.lock
 flock -n 9 || exit 1
 
 updater_status() {
-  local phase=$1 message=$2 escaped=$notes
-  escaped=${escaped//\\/\\\\}
-  escaped=${escaped//\"/\\\"}
-  escaped=${escaped//$'\n'/\\n}
-  printf '{"phase":"%s","installed":"%s","available":"%s","message":"%s","notes":"%s","time":"%s"}\n' \
-    "$phase" "$installed" "$available" "$message" "$escaped" "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" > "$status/.current"
-  chmod 0644 "$status/.current"
-  mv -fT "$status/.current" "$status/current.json"
-  case "$phase" in
-    succeeded)
-      local next=$status/.history
-      {
-        printf '['
-        if [[ -s "$status/history.json" ]]; then
-          prior=$(sed '1d;$d' "$status/history.json" | grep -F '"phase":"succeeded"' | tail -n 9 | sed 's/,$//' || true)
-          while IFS= read -r line; do
-            [[ -z "$line" ]] || printf '\n%s,' "$line"
-          done <<< "$prior"
-        fi
-        printf '\n'
-        cat "$status/current.json"
-        printf ']\n'
-      } > "$next"
-      chmod 0644 "$next"
-      mv -fT "$next" "$status/history.json"
-      ;;
-  esac
+  write_status "$1" "$installed" "$available" "$2" "$notes"
 }
 
 request() {
@@ -206,7 +240,7 @@ if [[ -n "$notes_hash" ]]; then
   [[ "$notes_hash" =~ ^[0-9a-f]{64}$ ]]
   request "$download/release-notes.txt" --max-filesize 16384 -o "$scratch/release-notes.txt"
   (cd "$scratch" && printf '%s  release-notes.txt\n' "$notes_hash" | sha256sum -c --strict -)
-  notes=$(LC_ALL=C tr -cd '\12\40-\176' < "$scratch/release-notes.txt")
+  notes=$(cat "$scratch/release-notes.txt")
 fi
 printf '%s\n' "$(date +%s)" > "$job/last-check"
 printf '%s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" > "$status/.last-successful-check"
