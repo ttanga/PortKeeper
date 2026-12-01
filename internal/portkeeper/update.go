@@ -91,7 +91,7 @@ func serveUpdate(w http.ResponseWriter, r *http.Request, action, root string) {
 		}
 		return
 	}
-	if r.Method != http.MethodPost || (action != "check" && action != "start") {
+	if r.Method != http.MethodPost || (action != "check" && action != "start" && action != "restart") {
 		v2Error(w, http.StatusMethodNotAllowed, "method_not_allowed")
 		return
 	}
@@ -105,6 +105,9 @@ func serveUpdate(w http.ResponseWriter, r *http.Request, action, root string) {
 		return
 	}
 	intent := "check"
+	if action == "restart" {
+		intent = "restart"
+	}
 	if action == "start" {
 		if status.Phase != "available" || !stableRelease.MatchString(status.Available) {
 			v2Error(w, http.StatusConflict, "update_not_available")
