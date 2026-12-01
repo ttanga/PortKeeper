@@ -31,6 +31,9 @@ jobs:
       - name: Resolve Flutter dependencies
         working-directory: mobile
         run: flutter pub get
+      - name: Analyze Flutter code
+        working-directory: mobile
+        run: flutter analyze
       - name: Run Flutter tests
         working-directory: mobile
         run: flutter test
