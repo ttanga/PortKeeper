@@ -2,6 +2,9 @@ package portkeeper
 
 import (
 	"crypto/tls"
+	"crypto/x509"
+	"encoding/pem"
+	"path/filepath"
 	"errors"
 	"fmt"
 	"net/http"
@@ -49,6 +52,8 @@ func (c *adminController) v2Admin(w http.ResponseWriter, r *http.Request, actor 
 		c.service.portClientsHTTP(w, r, path[1])
 	case len(path) <= 3 && path[0] == "ports":
 		c.portsHTTP(w, r, path)
+	case len(path) == 2 && path[0] == "tls" && path[1] == "validate":
+		c.validateTLSHTTP(w, r)
 	case len(path) == 1 && path[0] == "settings":
 		c.settingsHTTP(w, r)
 	case len(path) == 1 && path[0] == "transfer":
@@ -527,4 +532,54 @@ func (c *adminController) persistConfig(cfg Config, ttl time.Duration, atomic bo
 		return errors.Join(err, write(oldData))
 	}
 	return nil
+}
+
+ // validateTLSHTTP previews a certificate rotation without modifying the running
+ // configuration. The client must persist the returned public certificate
+ // before a subsequent activation request.
+func (c *adminController) validateTLSHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		v2Error(w, http.StatusMethodNotAllowed, "method_not_allowed")
+		return
+	}
+	var input struct {
+		CertFile string `json:"tls_cert_file"`
+		KeyFile string `json:"tls_key_file"`
+	}
+	if decodeV2(w, r, &input) != nil {
+		v2Error(w, http.StatusBadRequest, "invalid_tls_payload")
+		return
+	}
+	for _, path := range []string{input.CertFile, input.KeyFile} {
+		if !filepath.IsAbs(path) {
+			v2Error(w, http.StatusBadRequest, "invalid_tls_path")
+			return
+		}
+		info, err := os.Stat(path)
+		if err != nil || !info.Mode().IsRegular() || info.Size() > 1048576 {
+			v2Error(w, http.StatusBadRequest, "tls_file_unavailable")
+			return
+		}
+	}
+	pair, err := tls.LoadX509KeyPair(input.CertFile, input.KeyFile)
+	if err != nil || len(pair.Certificate) == 0 {
+		v2Error(w, http.StatusBadRequest, "invalid_tls_certificate_or_key")
+		return
+	}
+	leaf, err := x509.ParseCertificate(pair.Certificate[0])
+	if err != nil {
+		v2Error(w, http.StatusBadRequest, "invalid_tls_certificate_or_key")
+		return
+	}
+	now := time.Now()
+	if now.Before(leaf.NotBefore) || !now.Before(leaf.NotAfter) {
+		v2Error(w, http.StatusBadRequest, "tls_certificate_outside_validity")
+		return
+	}
+	writeAdminJSON(w, http.StatusOK, map[string]any{
+		"certificate": string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: leaf.Raw})),
+		"not_before": leaf.NotBefore,
+		"not_after": leaf.NotAfter,
+		"restart_required": true,
+	})
 }
