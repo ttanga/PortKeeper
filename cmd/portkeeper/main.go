@@ -41,7 +41,14 @@ func main() {
 	migrateConfig := flag.Bool("managed-migrate-config", false, "emit a v2 configuration for a supported managed state layout")
 	healthSocket := flag.String("health-socket", "", "optional local management health socket")
 	updateWrite := flag.Bool("update-write-status", false, "internal privileged updater status writer")
+	tlsChange := flag.String("tls-local-change", "", "internal managed TLS transaction action")
 	flag.Parse()
+	if *tlsChange != "" {
+		account, err := user.Lookup("portkeeper")
+		if err != nil || os.Geteuid() == 0 || account.Uid != strconv.Itoa(os.Geteuid()) { log.Fatal("TLS helper requires service account") }
+		if err := portkeeper.ManagedTLSChange(*tlsChange); err != nil { log.Fatal(err) }
+		return
+	}
 	if *updateWrite {
 		if os.Geteuid() != 0 { log.Fatal("updater status writer requires root") }
 		if err := portkeeper.WriteUpdateStatus(flag.Args()); err != nil { log.Fatal(err) }
