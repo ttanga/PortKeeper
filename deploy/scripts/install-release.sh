@@ -254,12 +254,12 @@ admin_listen_port=$(sed -nE 's/.*"listen_addr"[[:space:]]*:[[:space:]]*"[^"]*:([
 }
 if (( open_admin_port )); then
   if command -v ufw >/dev/null 2>&1; then
-    ufw_status=$(ufw status 2>&1) || { echo "Could not inspect UFW status: $ufw_status" >&2; exit 1; }
+    ufw_status=$(LC_ALL=C ufw status 2>&1) || { echo "Could not inspect UFW status: $ufw_status" >&2; exit 1; }
     if grep -q '^Status: active$' <<<"$ufw_status"; then
       progress "Opening HTTPS administration TCP port $admin_listen_port to the Internet in UFW"
       ufw allow "$admin_listen_port/tcp"
-      ufw_status=$(ufw status 2>&1) || { echo "Could not verify UFW rules: $ufw_status" >&2; exit 1; }
-      grep -Eq "^$admin_listen_port/tcp[[:space:]]+ALLOW IN[[:space:]]+Anywhere" <<<"$ufw_status" || {
+      ufw_status=$(LC_ALL=C ufw status 2>&1) || { echo "Could not verify UFW rules: $ufw_status" >&2; exit 1; }
+      grep -Eq "^$admin_listen_port/tcp[[:space:]]+ALLOW([[:space:]]+IN)?[[:space:]]+Anywhere[[:space:]]*$" <<<"$ufw_status" || {
         echo "UFW did not confirm public access to TCP port $admin_listen_port." >&2
         exit 1
       }
