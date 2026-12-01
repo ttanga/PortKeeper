@@ -1,9 +1,12 @@
 package portkeeper
 
 import (
+	"crypto/rand"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/pem"
+	"encoding/hex"
 	"path/filepath"
 	"errors"
 	"fmt"
@@ -54,6 +57,8 @@ func (c *adminController) v2Admin(w http.ResponseWriter, r *http.Request, actor 
 		c.portsHTTP(w, r, path)
 	case len(path) == 2 && path[0] == "tls" && path[1] == "validate":
 		c.validateTLSHTTP(w, r)
+	case len(path) == 2 && path[0] == "tls" && path[1] == "prepare":
+		c.prepareTLSHTTP(w, r)
 	case len(path) == 1 && path[0] == "settings":
 		c.settingsHTTP(w, r)
 	case len(path) == 1 && path[0] == "transfer":
@@ -581,5 +586,82 @@ func (c *adminController) validateTLSHTTP(w http.ResponseWriter, r *http.Request
 		"not_before": leaf.NotBefore,
 		"not_after": leaf.NotAfter,
 		"restart_required": true,
+		"fingerprint": fmt.Sprintf("%x", sha256.Sum256(leaf.Raw)),
 	})
+}
+
+ // prepareTLSHTTP persists a TLS-only proposal. Activation is intentionally
+ // separate until the restart worker supports transactional recovery.
+func (c *adminController) prepareTLSHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		v2Error(w, http.StatusMethodNotAllowed, "method_not_allowed")
+		return
+	}
+	var input struct {
+		CertFile string `json:"tls_cert_file"`
+		KeyFile string `json:"tls_key_file"`
+		Fingerprint string `json:"fingerprint"`
+	}
+	if decodeV2(w, r, &input) != nil {
+		v2Error(w, http.StatusBadRequest, "invalid_tls_payload")
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	cfg, _, err := LoadConfig(c.configPath)
+	if err != nil {
+		v2Error(w, http.StatusInternalServerError, "config_unavailable")
+		return
+	}
+	if !cfg.Admin.Enabled || !cfg.Admin.HTTPS {
+		v2Error(w, http.StatusConflict, "direct_tls_required")
+		return
+	}
+	for _, path := range []string{input.CertFile, input.KeyFile} {
+		if !filepath.IsAbs(path) {
+			v2Error(w, http.StatusBadRequest, "invalid_tls_path")
+			return
+		}
+		info, err := os.Stat(path)
+		if err != nil || !info.Mode().IsRegular() || info.Size() > 1048576 {
+			v2Error(w, http.StatusBadRequest, "tls_file_unavailable")
+			return
+		}
+	}
+	pair, err := tls.LoadX509KeyPair(input.CertFile, input.KeyFile)
+	if err != nil || len(pair.Certificate) == 0 {
+		v2Error(w, http.StatusBadRequest, "invalid_tls_certificate_or_key")
+		return
+	}
+	leaf, err := x509.ParseCertificate(pair.Certificate[0])
+	if err != nil {
+		v2Error(w, http.StatusBadRequest, "invalid_tls_certificate_or_key")
+		return
+	}
+	now := time.Now()
+	if now.Before(leaf.NotBefore) || !now.Before(leaf.NotAfter) {
+		v2Error(w, http.StatusBadRequest, "tls_certificate_outside_validity")
+		return
+	}
+	fingerprint := fmt.Sprintf("%x", sha256.Sum256(leaf.Raw))
+	if input.Fingerprint != fingerprint {
+		v2Error(w, http.StatusConflict, "tls_fingerprint_changed")
+		return
+	}
+	path := c.configPath + ".tls-prepared.json"
+	var id [16]byte
+	if _, err := rand.Read(id[:]); err != nil {
+		v2Error(w, http.StatusInternalServerError, "tls_prepare_failed")
+		return
+	}
+	tx := tlsTransaction{
+		ID: hex.EncodeToString(id[:]), Previous: captureTLS(cfg.Admin),
+		Next: tlsSettings{HTTPS: true, CertFile: input.CertFile, KeyFile: input.KeyFile},
+		Fingerprint: fingerprint, Deadline: now.Add(tlsConfirmationTimeout),
+	}
+	if err := writeTLSTransaction(path, tx); err != nil {
+		v2Error(w, http.StatusInternalServerError, "tls_prepare_failed")
+		return
+	}
+	writeAdminJSON(w, http.StatusOK, map[string]any{"transaction_id": tx.ID, "fingerprint": fingerprint, "expires_at": tx.Deadline, "phase": "prepared"})
 }
