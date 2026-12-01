@@ -2287,10 +2287,16 @@ class _ManagementPageState extends State<ManagementPage> {
         query: query?.isEmpty == true ? null : query,
       );
       if (widget.section == 'update' && !quiet) {
-        final history = await widget.api.call('GET', 'update/history');
-        result['history'] = history['entries'];
+        try {
+          final history = await widget.api.call('GET', 'update/history');
+          result['history'] = history['entries'];
+        } catch (e) {
+          result['history'] = data['history'];
+          result['history_error'] = displayError(e);
+        }
       } else if (widget.section == 'update') {
         result['history'] = data['history'];
+        result['history_error'] = data['history_error'];
       }
       if (mounted) {
         setState(() {
@@ -2440,6 +2446,8 @@ class _ManagementPageState extends State<ManagementPage> {
               error!,
               style: TextStyle(color: Theme.of(context).colorScheme.error),
             ),
+          if (widget.section == 'update' && data['history_error'] != null)
+            Text('Update history unavailable: ${data['history_error']}'),
           OutlinedButton(
             onPressed: busy ? null : () => load(),
             child: const Text('Refresh'),
