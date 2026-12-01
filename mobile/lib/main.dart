@@ -236,6 +236,8 @@ class _EnrollmentDialogState extends State<EnrollmentDialog> {
   bool showKeyPassphrase = false;
   bool pickingKey = false;
   String? keyFileError;
+  String? keyFileName;
+  int? keyFileSize;
   String? submissionError;
   bool submitting = false;
 
@@ -300,14 +302,19 @@ class _EnrollmentDialogState extends State<EnrollmentDialog> {
     try {
       final file = await openFile();
       if (file == null || !mounted || !useKey) return;
-      if (await file.length() > 64 * 1024) {
+      final size = await file.length();
+      if (size > 64 * 1024) {
         throw const FormatException('SSH key file exceeds 64 KiB.');
       }
       final key = utf8.decode(await file.readAsBytes()).trim();
       if (!RegExp(r'^-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----').hasMatch(key)) {
         throw const FormatException('Select a PEM or OpenSSH private key file.');
       }
-      if (mounted && useKey) fields[7].text = key;
+      if (mounted && useKey) setState(() {
+        fields[7].text = key;
+        keyFileName = file.name;
+        keyFileSize = size;
+      });
     } catch (_) {
       if (mounted) setState(() => keyFileError = 'Could not read a valid private key file (maximum 64 KiB).');
     } finally {
@@ -400,6 +407,8 @@ class _EnrollmentDialogState extends State<EnrollmentDialog> {
               fields[6].clear();
             } else {
               fields[7].clear();
+              keyFileName = null;
+              keyFileSize = null;
               fields[8].clear();
             }
           }),
@@ -414,13 +423,35 @@ class _EnrollmentDialogState extends State<EnrollmentDialog> {
           )
         else ...[
           const SizedBox(height: 12),
-          OutlinedButton.icon(
-            onPressed: pickingKey ? null : pickPrivateKey,
-            icon: const Icon(Icons.folder_open),
-            label: const Text('Load key from file'),
+          InkWell(
+            onTap: pickingKey ? null : pickPrivateKey,
+            borderRadius: BorderRadius.circular(8),
+            child: InputDecorator(
+              decoration: const InputDecoration(
+                labelText: 'SSH private key',
+                border: OutlineInputBorder(),
+              ),
+              child: Row(children: [
+                const Icon(Icons.insert_drive_file_outlined),
+                const SizedBox(width: 12),
+                Expanded(child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(keyFileName ?? (fields[7].text.isEmpty ? 'Select key file' : 'Private key loaded'),
+                      maxLines: 1, overflow: TextOverflow.ellipsis),
+                    if (keyFileSize != null)
+                      Text('$keyFileSize bytes', style: Theme.of(context).textTheme.bodySmall),
+                  ],
+                )),
+                if (pickingKey)
+                  const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                else
+                  const Icon(Icons.folder_open),
+              ]),
+            ),
           ),
           const SizedBox(height: 8),
-          field(7, 'SSH private key (PEM)', lines: 3),
           if (keyFileError != null)
             Text(keyFileError!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
           field(8, 'Key passphrase (optional)', secret: !showKeyPassphrase, suffix: IconButton(
