@@ -423,7 +423,7 @@ class TLSRotation {
     if (certificate == null || id == null) return;
     final fingerprint = sha256.convert(pemCertificateBytes(certificate)).toString();
     final clock = Stopwatch()..start();
-    while (clock.elapsed < const Duration(seconds: 30)) {
+    while (clock.elapsed < const Duration(seconds: 60)) {
       Json result;
       try {
         result = await api.call('POST', 'tls/confirm',
