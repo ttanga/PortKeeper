@@ -2,6 +2,8 @@
 Description=PortKeeper TCP access manager
 After=network-online.target
 Wants=network-online.target
+StartLimitIntervalSec=300
+StartLimitBurst=5
 
 [Service]
 Type=simple
@@ -10,7 +12,7 @@ Group=portkeeper
 WorkingDirectory=/app/golang/PortKeeper
 ExecStart=/app/golang/PortKeeper/portkeeper -config /var/lib/portkeeper/config/config.yaml -health-socket /run/portkeeper/health.sock
 Restart=on-failure
-RestartSec=3
+RestartSec=10s
 RuntimeDirectory=portkeeper
 RuntimeDirectoryMode=0750
 ReadWritePaths=/var/lib/portkeeper -/var/lib/portkeeper-update/requests
