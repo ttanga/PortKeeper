@@ -79,6 +79,19 @@ elif [[ "$load_state" != not-found || -e "$app" || -e "$legacy" || -e "$state" |
   echo "Partial or unsupported installation state requires operator review." >&2
   exit 1
 fi
+# Reuse a healthy managed installation of exactly this release.
+reuse=0
+if [[ "$mode" == migrate ]] && systemctl is-active --quiet portkeeper &&
+  [[ "$(curl -q --unix-socket /run/portkeeper/health.sock --max-time 3 --noproxy '*' -fsS http://localhost/health || true)" == "$release_tag" ]] &&
+  [[ -f "$config" && -x "$updater/work/worker" && -x /usr/local/libexec/portkeeper-update &&
+     -f /etc/systemd/system/portkeeper-update.service && -f /etc/systemd/system/portkeeper-update.path &&
+     -f /etc/systemd/system/portkeeper-update.timer && -f /etc/portkeeper/install-root ]] &&
+  [[ "$(cat /etc/portkeeper/install-root)" == "$app" ]]; then
+  reuse=1
+fi
+if (( reuse )); then
+  progress "PortKeeper $release_tag is already installed and healthy; skipping archive download and reinstall"
+else
 tmp=$(mktemp -d)
 cleanup() { rm -rf -- "$tmp"; }
 trap cleanup EXIT
@@ -96,8 +109,8 @@ cd "$tmp"
 download() {
   local url="$1" attempt code
   shift
-  for attempt in 1 2 3 4; do
-    progress "Downloading ${url##*/} (attempt $attempt/4)"
+  for attempt in 1 2 3; do
+    progress "Downloading ${url##*/} (attempt $attempt/3)"
     if curl -q --proto '=https' --proto-redir '=https' --fail --silent --show-error --location \
       --max-redirs 5 --connect-timeout 8 --max-time 90 -H 'Cache-Control: no-cache' "$url?pk_nonce=$(openssl rand -hex 12)" "$@"; then
       return 0
@@ -108,7 +121,7 @@ download() {
       5|6|7|18|22|28|52|55|56) ;;
       *) break ;;
     esac
-    [[ "$attempt" -lt 4 ]] || break
+    [[ "$attempt" -lt 3 ]] || break
     sleep "$((attempt * 2))"
   done
   printf 'Release download failed after %s attempt(s) (curl exit %s): %s\n' "$attempt" "$code" "$url" >&2
@@ -243,6 +256,7 @@ if [[ ! -e "$updater/status/current.json" ]]; then
   install -m 0644 initial-status.json "$updater/status/current.json"
 fi
 systemctl daemon-reload
+fi
 progress "Checking the administration HTTPS configuration"
 bootstrap_info=$("$app/portkeeper" -config "$config" -bootstrap-info)
 if ! grep -Eq '"admin_enabled"[[:space:]]*:[[:space:]]*true' <<<"$bootstrap_info"; then
