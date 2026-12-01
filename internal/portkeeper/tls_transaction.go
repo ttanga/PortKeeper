@@ -1,6 +1,8 @@
 package portkeeper
 
 import (
+	"crypto/tls"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 
@@ -123,4 +125,32 @@ func replaceTLSConfig(path string, expected, replacement tlsSettings) error {
 		return err
 	}
 	return atomicWrite(path, encoded, 0640)
+}
+
+// ManagedTLSChange is invoked by the stopped-service worker as the service
+// account, never as root. The configuration and journal paths are fixed.
+func ManagedTLSChange(action string) error {
+	const path = "/var/lib/portkeeper/config/config.yaml"
+	tx, err := readTLSTransaction(path + ".tls-active.json")
+	if err != nil {
+		return err
+	}
+	switch action {
+	case "apply":
+		if tx.expired(time.Now()) {
+			return fmt.Errorf("TLS transaction expired")
+		}
+		pair, err := tls.LoadX509KeyPair(tx.Next.CertFile, tx.Next.KeyFile)
+		if err != nil || len(pair.Certificate) == 0 {
+			return fmt.Errorf("TLS certificate unavailable")
+		}
+		if fmt.Sprintf("%x", sha256.Sum256(pair.Certificate[0])) != tx.Fingerprint {
+			return fmt.Errorf("TLS certificate changed")
+		}
+		return replaceTLSConfig(path, tx.Previous, tx.Next)
+	case "rollback":
+		return replaceTLSConfig(path, tx.Next, tx.Previous)
+	default:
+		return fmt.Errorf("unsupported TLS transaction action")
+	}
 }
