@@ -1188,7 +1188,21 @@ class _ServerViewState extends State<ServerView> {
     ticker = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!widget.advanced) setState(() {});
     });
-    unawaited(refresh());
+    unawaited(recoverTLSAndRefresh());
+  }
+
+  Future<void> recoverTLSAndRefresh() async {
+    if (widget.profile.pendingCertificate != null) {
+      await operation(() async {
+        await TLSRotation(api, widget.saveFavorites).confirmPending();
+      }, reload: false);
+      if (!mounted) return;
+      if (widget.profile.pendingCertificate != null) {
+        setState(() => loading = false);
+        return;
+      }
+    }
+    if (mounted) await refresh();
   }
 
   @override
@@ -1494,7 +1508,7 @@ class _ServerViewState extends State<ServerView> {
         context: context,
         builder: (context) => AlertDialog(
           title: const Text('Restart PortKeeper?'),
-          content: const Text('Applying TLS certificate changes restarts PortKeeper. The connection will be temporarily unavailable. Without confirmation within 30 seconds the server will attempt to restore the previous TLS settings.'),
+          content: const Text('Applying TLS certificate changes restarts PortKeeper. The connection will be temporarily unavailable. Without confirmation within 60 seconds the server will attempt to restore the previous TLS settings.'),
           actions: [
             TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
             FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('OK')),
