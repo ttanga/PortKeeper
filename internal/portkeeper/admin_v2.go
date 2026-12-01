@@ -758,6 +758,16 @@ func (c *adminController) confirmTLSHTTP(w http.ResponseWriter, r *http.Request)
 	defer c.mu.Unlock()
 	active := c.configPath + ".tls-active.json"
 	tx, err := readTLSTransaction(active)
+	if os.IsNotExist(err) {
+		// Recover a lost confirmation response only when the configured
+		// certificate still matches the prepared transaction.
+		prepared, readErr := readTLSTransaction(c.configPath + ".tls-prepared.json")
+		cfg, _, cfgErr := LoadConfig(c.configPath)
+		if readErr == nil && cfgErr == nil && prepared.ID == input.ID && prepared.Fingerprint == input.Fingerprint && captureTLS(cfg.Admin) == prepared.Next {
+			writeAdminJSON(w, http.StatusOK, map[string]string{"phase":"confirmed","transaction_id":prepared.ID})
+			return
+		}
+	}
 	if err != nil || tx.ID != input.ID || tx.expired(time.Now()) || tx.Fingerprint != input.Fingerprint {
 		v2Error(w, http.StatusConflict, "tls_transaction_invalid")
 		return
