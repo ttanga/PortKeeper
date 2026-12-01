@@ -178,6 +178,21 @@ fi
 IFS= read -r intent < "$job/request"
 rm -f "$job/request"
 fi
+# A fixed restart request shares the release worker lock. No caller-supplied
+# arguments or paths are passed to the privileged systemctl invocation.
+if [[ "$intent" == restart ]]; then
+  available=$previous_available
+  if [[ -z "$installed" ]]; then
+    updater_status failed 'Restart refused: local health socket unavailable.'
+    exit 1
+  fi
+  if systemctl restart portkeeper.service && healthy "$installed"; then
+    updater_status current 'PortKeeper restarted and passed local health checks.'
+    exit 0
+  fi
+  updater_status failed 'PortKeeper restart failed local health verification.'
+  exit 1
+fi
 if [[ $intent != check && ! $intent =~ ^start\ v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   updater_status failed 'Malformed update request.'
   exit 1
