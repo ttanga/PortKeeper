@@ -53,6 +53,8 @@ class ServerProfile {
     required this.serverID,
     required this.deviceID,
     this.certificate,
+    this.pendingCertificate,
+    this.tlsTransactionID,
     this.sshFingerprint,
     this.sshHost,
     this.sshPort,
@@ -66,6 +68,8 @@ class ServerProfile {
     serverID: data['server_id'] as String,
     deviceID: data['device_id'] as String,
     certificate: data['certificate'] as String?,
+    pendingCertificate: data['pending_certificate'] as String?,
+    tlsTransactionID: data['tls_transaction_id'] as String?,
     sshFingerprint: data['ssh_fingerprint'] as String?,
     sshHost: data['ssh_host'] as String?,
     sshPort: data['ssh_port'] as int?,
@@ -77,7 +81,9 @@ class ServerProfile {
   final String alias;
   final String serverID;
   final String deviceID;
-  final String? certificate;
+  String? certificate;
+  String? pendingCertificate;
+  String? tlsTransactionID;
   final String? sshFingerprint;
   final String? sshHost;
   final int? sshPort;
@@ -90,6 +96,8 @@ class ServerProfile {
     'server_id': serverID,
     'device_id': deviceID,
     'certificate': certificate,
+    'pending_certificate': pendingCertificate,
+    'tls_transaction_id': tlsTransactionID,
     'ssh_fingerprint': sshFingerprint,
     'ssh_host': sshHost,
     'ssh_port': sshPort,
@@ -205,12 +213,14 @@ class PortKeeperApi {
     String endpoint, {
     Json? body,
     Map<String, String>? query,
+    String? requiredCertificate,
   }) async {
     if (!RegExp(r'^[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*$').hasMatch(endpoint)) {
       throw const FormatException('Invalid endpoint.');
     }
-    final pin = profile.certificate;
-    Digest? pinnedDigest;
+    final pins = [profile.certificate, profile.pendingCertificate].whereType<String>().toSet();
+    final requiredDigest = requiredCertificate == null ? null : sha256.convert(pemCertificateBytes(requiredCertificate));
+    Set<Digest>? pinnedDigests = requiredDigest == null ? null : {requiredDigest};
     HttpClient newClient(SecurityContext? context) {
       final client = _client(context)..connectionTimeout = requestTimeout;
       client.findProxy = (_) => 'DIRECT';
@@ -221,17 +231,19 @@ class PortKeeperApi {
     try {
       Json challenge;
       try {
-        challenge = await _exchange(client, 'GET', challengeURI);
+        challenge = await _exchange(client, 'GET', challengeURI, pinnedDigests: pinnedDigests);
       } on HandshakeException {
-        if (pin == null) rethrow;
+        if (pins.isEmpty) rethrow;
         client.close(force: true);
-        pinnedDigest = sha256.convert(pemCertificateBytes(pin));
-        final context = SecurityContext(withTrustedRoots: false)
-          ..setTrustedCertificatesBytes(utf8.encode(pin));
+        pinnedDigests = requiredDigest == null ? pins.map((pin) => sha256.convert(pemCertificateBytes(pin))).toSet() : {requiredDigest};
+        final context = SecurityContext(withTrustedRoots: false);
+        for (final pin in pins) {
+          context.setTrustedCertificatesBytes(utf8.encode(pin));
+        }
         client = newClient(context);
         try {
           challenge = await _exchange(
-            client, 'GET', challengeURI, pinnedDigest: pinnedDigest,
+            client, 'GET', challengeURI, pinnedDigests: pinnedDigests,
           );
         } on HandshakeException {
           throw const FormatException(
@@ -277,7 +289,7 @@ class PortKeeperApi {
         client,
         method,
         destination,
-        pinnedDigest: pinnedDigest,
+        pinnedDigests: pinnedDigests,
         bytes: bytes,
         headers: {
           'Server': profile.serverID,
@@ -297,7 +309,7 @@ class PortKeeperApi {
     HttpClient client,
     String method,
     Uri destination, {
-    Digest? pinnedDigest,
+    Set<Digest>? pinnedDigests,
     Uint8List? bytes,
     Map<String, String> headers = const {},
   }) async {
@@ -316,10 +328,10 @@ class PortKeeperApi {
       request.add(bytes);
     }
     final response = await request.close().timeout(requestTimeout);
-    if (pinnedDigest != null) {
+    if (pinnedDigests != null) {
       final certificate = response.certificate;
       if (certificate == null ||
-          sha256.convert(certificate.der) != pinnedDigest) {
+          !pinnedDigests.contains(sha256.convert(certificate.der))) {
         throw const FormatException('The pinned HTTPS certificate changed.');
       }
     }
