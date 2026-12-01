@@ -659,9 +659,10 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   Timer? updateTimer;
   bool inspectingUpdates = false;
   bool refreshAfterInspection = false;
+  bool appInForeground = true;
 
   Future<void> inspectUpdates() async {
-    if (!mounted || onboarding != null || profiles.isEmpty) return;
+    if (!mounted || !appInForeground || onboarding != null || profiles.isEmpty) return;
     if (inspectingUpdates) {
       refreshAfterInspection = true;
       return;
@@ -702,7 +703,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
+    appInForeground = state == AppLifecycleState.resumed;
+    if (appInForeground) {
       unawaited(inspectUpdates());
     }
   }
@@ -1030,12 +1032,16 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
 Future<Json> checkServerStatus(ServerProfile profile) async {
     final api = PortKeeperApi(profile);
     Json info;
-    try {
-      info = await api.call('GET', 'info');
-    } catch (e) {
-      if (e is PortKeeperError && e.status == 401) rethrow;
-      await Future<void>.delayed(const Duration(seconds: 2));
-      info = await api.call('GET', 'info');
+    final grace = Stopwatch()..start();
+    while (true) {
+      try {
+        info = await api.call('GET', 'info');
+        break;
+      } catch (e) {
+        if (e is PortKeeperError && e.status == 401) rethrow;
+        if (grace.elapsed >= const Duration(seconds: 10)) rethrow;
+        await Future<void>.delayed(const Duration(seconds: 2));
+      }
     }
     if ((info['capabilities'] as List? ?? []).contains('updater')) {
       try {
@@ -1071,11 +1077,15 @@ class ProfileTile extends StatefulWidget {
 
 class _ProfileTileState extends State<ProfileTile> {
   late Future<Json> fallbackStatus = checkServerStatus(widget.profile);
+  Json? lastInfo;
+  Object? lastFailure;
 
   @override
   void didUpdateWidget(covariant ProfileTile oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.profile.alias != widget.profile.alias) {
+      lastInfo = null;
+      lastFailure = null;
       fallbackStatus = checkServerStatus(widget.profile);
     }
   }
@@ -1084,8 +1094,12 @@ class _ProfileTileState extends State<ProfileTile> {
   Widget build(BuildContext context) => FutureBuilder<Json>(
     future: widget.status ?? fallbackStatus,
     builder: (context, result) {
-      final info = result.data;
-      final failure = result.error;
+      if (result.connectionState == ConnectionState.done) {
+        lastInfo = result.data;
+        lastFailure = result.error;
+      }
+      final info = lastInfo;
+      final failure = lastFailure;
       final denied = failure is PortKeeperError && failure.status == 401 && failure.code == 'invalid_device_signature';
       final update = info?['update'] as Json?;
       final available = update != null && update['phase'] == 'available'
@@ -1094,15 +1108,15 @@ class _ProfileTileState extends State<ProfileTile> {
       return ListTile(
         title: Text(widget.profile.label),
         subtitle: Text(
-          '${widget.profile.origin}\n${denied ? 'Device authorization rejected — re-enroll via SSH' : result.hasError ? 'Offline or unavailable' : info?['version'] ?? 'Checking status'}'
+          '${widget.profile.origin}\n${denied ? 'Device authorization rejected — re-enroll via SSH' : failure != null ? 'Offline or unavailable' : info?['version'] ?? 'Checking status'}'
           '${available == null ? '' : ' · Update $available available'}',
         ),
         onTap: widget.onOpen,
         leading: Tooltip(
-          message: denied ? 'Device authorization rejected' : result.hasError
+          message: denied ? 'Device authorization rejected' : failure != null
               ? 'Server unavailable' : info != null ? 'Server available' : 'Checking server',
           child: Icon(Icons.circle, size: 12, color: denied ? Colors.amber
-              : result.hasError ? Colors.red : info != null ? Colors.green : Colors.grey),
+              : failure != null ? Colors.red : info != null ? Colors.green : Colors.grey),
         ),
         trailing: Row(mainAxisSize: MainAxisSize.min, children: [
           if (available != null)
