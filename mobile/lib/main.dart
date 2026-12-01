@@ -310,11 +310,13 @@ class _EnrollmentDialogState extends State<EnrollmentDialog> {
       if (!RegExp(r'^-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----').hasMatch(key)) {
         throw const FormatException('Select a PEM or OpenSSH private key file.');
       }
-      if (mounted && useKey) setState(() {
-        fields[7].text = key;
-        keyFileName = file.name;
-        keyFileSize = size;
-      });
+      if (mounted && useKey) {
+        setState(() {
+          fields[7].text = key;
+          keyFileName = file.name;
+          keyFileSize = size;
+        });
+      }
     } catch (_) {
       if (mounted) setState(() => keyFileError = 'Could not read a valid private key file (maximum 64 KiB).');
     } finally {
