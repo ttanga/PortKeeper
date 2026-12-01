@@ -93,12 +93,25 @@ verify_arch() {
 }
 cd "$tmp"
 download() {
-  curl -q --proto '=https' --proto-redir '=https' --fail --silent --show-error --location \
-    --max-redirs 5 --connect-timeout 8 --max-time 90 "$@" || {
-    local code=$?
-    printf 'Release download failed (curl exit %s): %s\n' "$code" "$*" >&2
-    return "$code"
-  }
+  local url="$1" attempt code
+  shift
+  for attempt in 1 2 3 4; do
+    progress "Downloading ${url##*/} (attempt $attempt/4)"
+    if curl -q --proto '=https' --proto-redir '=https' --fail --silent --show-error --location \
+      --max-redirs 5 --connect-timeout 8 --max-time 90 -H 'Cache-Control: no-cache' "$url" "$@"; then
+      return 0
+    else
+      code=$?
+    fi
+    case "$code" in
+      5|6|7|18|22|28|52|55|56) ;;
+      *) break ;;
+    esac
+    [[ "$attempt" -lt 4 ]] || break
+    sleep "$((attempt * 2))"
+  done
+  printf 'Release download failed after %s attempt(s) (curl exit %s): %s\n' "$attempt" "$code" "$url" >&2
+  return "$code"
 }
 progress "Verifying signed release $release_tag"
 download "$base/checksums.txt" --max-filesize 32768 -o checksums.txt
