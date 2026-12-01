@@ -372,3 +372,84 @@ bool validTargetIP(String value) {
       ip.address != '::' &&
       ip.address != '255.255.255.255';
 }
+
+class TLSRotation {
+  TLSRotation(this.api, this.persist);
+  final PortKeeperApi api;
+  final Future<void> Function() persist;
+
+  Future<void> apply(String certFile, String keyFile) async {
+    final profile = api.profile;
+    if (profile.pendingCertificate != null) {
+      throw const FormatException('A TLS transaction is already pending.');
+    }
+    final paths = {'tls_cert_file': certFile, 'tls_key_file': keyFile};
+    final validated = await api.call('POST', 'tls/validate', body: paths);
+    final certificate = validated['certificate'] as String;
+    final fingerprint = sha256.convert(pemCertificateBytes(certificate)).toString();
+    if (validated['fingerprint'] != fingerprint) {
+      throw const FormatException('TLS fingerprint mismatch.');
+    }
+    final prepared = await api.call('POST', 'tls/prepare', body: {
+      ...paths, 'fingerprint': fingerprint,
+    });
+    final id = prepared['transaction_id'] as String;
+    if (prepared['fingerprint'] != fingerprint || id.isEmpty) {
+      throw const FormatException('Invalid TLS transaction.');
+    }
+    profile.pendingCertificate = certificate;
+    profile.tlsTransactionID = id;
+    try {
+      await persist();
+    } catch (_) {
+      profile.pendingCertificate = null;
+      profile.tlsTransactionID = null;
+      rethrow;
+    }
+    // A lost response does not establish whether the worker accepted apply.
+    // Keep both pins and attempt confirmation even if the connection drops.
+    try {
+      await api.call('POST', 'tls/apply', body: {'transaction_id': id});
+    } catch (_) {
+      // Confirmation below is the authoritative success condition.
+    }
+    await confirmPending();
+  }
+
+  Future<void> confirmPending() async {
+    final profile = api.profile;
+    final certificate = profile.pendingCertificate;
+    final id = profile.tlsTransactionID;
+    if (certificate == null || id == null) return;
+    final fingerprint = sha256.convert(pemCertificateBytes(certificate)).toString();
+    final clock = Stopwatch()..start();
+    while (clock.elapsed < const Duration(seconds: 30)) {
+      Json result;
+      try {
+        result = await api.call('POST', 'tls/confirm',
+          requiredCertificate: certificate,
+          body: {'transaction_id': id, 'fingerprint': fingerprint});
+      } catch (_) {
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+        continue;
+      }
+      if (result['phase'] != 'confirmed' || result['transaction_id'] != id) {
+        throw const FormatException('Invalid TLS confirmation response.');
+      }
+      final previous = profile.certificate;
+      profile.certificate = certificate;
+      profile.pendingCertificate = null;
+      profile.tlsTransactionID = null;
+      try {
+        await persist();
+      } catch (_) {
+        profile.certificate = previous;
+        profile.pendingCertificate = certificate;
+        profile.tlsTransactionID = id;
+        rethrow;
+      }
+      return;
+    }
+    throw const FormatException('TLS confirmation unavailable. Both certificates remain trusted; server rollback is not yet verified.');
+  }
+}
