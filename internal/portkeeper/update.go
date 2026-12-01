@@ -2,6 +2,9 @@ package portkeeper
 
 import (
 	"errors"
+	"encoding/json"
+	"fmt"
+	"time"
 	"io"
 	"net/http"
 	"os"
@@ -130,4 +133,45 @@ func serveUpdate(w http.ResponseWriter, r *http.Request, action, root string) {
 	default:
 		v2Error(w, http.StatusServiceUnavailable, "update_request_failed")
 	}
+}
+
+ // WriteUpdateStatus is used only by the privileged installer and worker,
+ // which hold the shared installation lock.
+func WriteUpdateStatus(args []string) error {
+	return writeUpdateStatusAt(filepath.Join(updateRoot, "status"), args)
+}
+
+func writeUpdateStatusAt(root string, args []string) error {
+	if len(args) != 5 { return errors.New("expected phase, installed, available, message and notes") }
+	entry := updateStatus{Phase: args[0], Installed: args[1], Available: args[2], Message: args[3], Notes: args[4], Time: time.Now().UTC().Format(time.RFC3339)}
+	write := func(path string, value any) error {
+		f, err := os.CreateTemp(root, ".json-*")
+		if err != nil { return err }
+		defer os.Remove(f.Name())
+		defer f.Close()
+		if err := json.NewEncoder(f).Encode(value); err != nil { return err }
+		if err := f.Chmod(0644); err != nil { return err }
+		if err := f.Sync(); err != nil { return err }
+		if err := f.Close(); err != nil { return err }
+		return os.Rename(f.Name(), path)
+	}
+	if entry.Phase == "succeeded" {
+		path := filepath.Join(root, "history.json")
+		history := []updateStatus{}
+		raw, err := os.ReadFile(path)
+		if err == nil {
+			if err := json.Unmarshal(raw, &history); err != nil {
+				backup := filepath.Join(root, fmt.Sprintf("history.invalid.%d", time.Now().UnixNano()))
+				if err := os.Link(path, backup); err != nil { return err }
+				fmt.Fprintln(os.Stderr, "Invalid update history preserved at", backup)
+				history = nil
+			}
+		} else if !os.IsNotExist(err) { return err }
+		if len(history) == 0 || history[len(history)-1].Installed != entry.Installed {
+			history = append(history, entry)
+		}
+		if len(history) > 10 { history = history[len(history)-10:] }
+		if err := write(path, history); err != nil { return err }
+	}
+	return write(filepath.Join(root, "current.json"), entry)
 }

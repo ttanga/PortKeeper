@@ -52,7 +52,7 @@ if (("${#missing_firewall[@]}" > 0)); then
     exit 1
   fi
 fi
-for program in curl openssl sha256sum iptables ip6tables ipset flock systemctl runuser od tar python3; do
+for program in curl openssl sha256sum iptables ip6tables ipset flock systemctl runuser od tar; do
   command -v "$program" >/dev/null 2>&1 || { echo "Required command '$program' is still missing after dependency installation." >&2; exit 1; }
 done
 app=/apps/golang/PortKeeper

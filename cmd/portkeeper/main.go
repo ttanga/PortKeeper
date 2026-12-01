@@ -40,7 +40,13 @@ func main() {
 	managedState := flag.Bool("managed-state-check", false, "confirm the supported managed state layout")
 	migrateConfig := flag.Bool("managed-migrate-config", false, "emit a v2 configuration for a supported managed state layout")
 	healthSocket := flag.String("health-socket", "", "optional local management health socket")
+	updateWrite := flag.Bool("update-write-status", false, "internal privileged updater status writer")
 	flag.Parse()
+	if *updateWrite {
+		if os.Geteuid() != 0 { log.Fatal("updater status writer requires root") }
+		if err := portkeeper.WriteUpdateStatus(flag.Args()); err != nil { log.Fatal(err) }
+		return
+	}
 
 	if *createAdmin {
 		fmt.Fprint(os.Stderr, "Enter admin password: ")

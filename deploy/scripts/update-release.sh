@@ -11,53 +11,10 @@ trust=/etc/portkeeper/release-trust.pem
 base=https://github.com/ttanga/PortKeeper/releases
 # Shared writer. The installer already holds the installation lock.
 write_status() {
-  python3 - "$status" "$@" <<'PY'
-import datetime
-import json
-import os
-import pathlib
-import sys
-import tempfile
-
-root = pathlib.Path(sys.argv[1])
-phase, installed, available, message, notes = sys.argv[2:]
-entry = dict(phase=phase, installed=installed, available=available,
-             message=message, notes=notes,
-             time=datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
-
-def write(path, value):
-    fd, tmp = tempfile.mkstemp(dir=root)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as stream:
-            json.dump(value, stream, ensure_ascii=True, separators=(",", ":"))
-            stream.write("\n")
-            stream.flush()
-            os.fchmod(stream.fileno(), 0o644)
-            os.fsync(stream.fileno())
-        os.replace(tmp, path)
-    finally:
-        if os.path.exists(tmp):
-            os.unlink(tmp)
-
-if phase == "succeeded":
-    path = root / "history.json"
-    try:
-        history = json.loads(path.read_text(encoding="utf-8"))
-        if not isinstance(history, list) or any(not isinstance(x, dict) for x in history):
-            raise ValueError("Invalid history structure")
-    except FileNotFoundError:
-        history = []
-    except (ValueError, UnicodeError):
-        # Preserve damaged data for operator recovery.
-        backup = root / ("history.invalid." + str(datetime.datetime.now(datetime.timezone.utc).timestamp()))
-        os.link(path, backup)
-        print("Invalid update history preserved at " + str(backup), file=sys.stderr)
-        history = []
-    if not history or history[-1].get("installed") != installed:
-        history.append(entry)
-    write(path, history[-10:])
-write(root / "current.json", entry)
-PY
+  local binary
+  binary=$(cat /etc/portkeeper/install-root)
+  case "$binary" in /app/golang/PortKeeper|/apps/golang/PortKeeper) ;; *) return 1;; esac
+  "$binary/portkeeper" -update-write-status -- "$@"
 }
 if [[ "${1:-}" == --record-install ]]; then
   [[ $# == 2 && "$2" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 2
