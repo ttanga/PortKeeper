@@ -188,11 +188,17 @@ if [[ "$intent" == tls-apply ]]; then
   }
   updater_status installing 'Applying TLS transaction.'
   if systemctl stop portkeeper.service && tls_helper apply && systemctl start portkeeper.service && healthy "$installed"; then
-    updater_status succeeded 'TLS configuration applied; local health verified.'
-    exit 0
+    # Confirmation removes the active journal. The helper checks the
+    # persisted deadline rather than starting a second independent timer.
+    while tls_helper pending; do sleep 1; done
+    if [[ ! -e "$state/config/config.yaml.tls-active.json" ]]; then
+      updater_status current 'TLS transaction confirmed.'
+      exit 0
+    fi
   fi
   updater_status recovering 'Restoring previous TLS configuration.'
   if systemctl stop portkeeper.service && tls_helper rollback && systemctl start portkeeper.service && healthy "$installed"; then
+    runuser -u portkeeper -- rm -f -- "$state/config/config.yaml.tls-active.json"
     updater_status rolled_back 'Previous TLS configuration restored.'
   else
     updater_status failed 'TLS rollback requires operator recovery.'
