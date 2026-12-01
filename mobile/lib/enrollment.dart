@@ -57,9 +57,15 @@ KB5FIX0E102KdS6AGmUKzIsc4Ek1nXa5QpopQiiIq3woHOjMaZMGnNaj9A==
 -----END PUBLIC KEY-----
 PORTKEEPER_KEY
 download() {
+  url=$1
+  shift
   attempt=1
   while :; do
-    if curl -q --proto '=https' --proto-redir '=https' -fsSL --max-redirs 5 --max-time 60 -H 'Cache-Control: no-cache' "$@"; then
+    request_url=$url
+    case "$url" in
+      */releases/download/*) request_url="$url?pk_nonce=$(openssl rand -hex 12)" ;;
+    esac
+    if curl -q --proto '=https' --proto-redir '=https' -fsSL --max-redirs 5 --max-time 60 -H 'Cache-Control: no-cache' "$request_url" "$@"; then
       return 0
     else
       code=$?
@@ -72,18 +78,18 @@ download() {
     sleep "$attempt"
     attempt=$((attempt + 1))
   done
-  printf 'GitHub download failed after %s attempt(s) (curl exit %s): %s\n' "$attempt" "$code" "$*" >&2
+  printf 'GitHub download failed after %s attempt(s) (curl exit %s): %s\n' "$attempt" "$code" "$url" >&2
   return "$code"
 }
-effective=$(download --max-filesize 1048576 -o /dev/null -w '%{url_effective}' https://github.com/ttanga/PortKeeper/releases/latest)
+effective=$(download https://github.com/ttanga/PortKeeper/releases/latest --max-filesize 1048576 -o /dev/null -w '%{url_effective}')
 tag=${effective##*/}
 printf '%s\n' "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'
 test "$effective" = "https://github.com/ttanga/PortKeeper/releases/tag/$tag"
 base="https://github.com/ttanga/PortKeeper/releases/download/$tag"
 progress "Downloading checksums.txt"
-download --max-filesize 32768 "$base/checksums.txt" -o checksums.txt
+download "$base/checksums.txt" --max-filesize 32768 -o checksums.txt
 progress "Downloading checksums.txt.sig"
-download --max-filesize 8192 "$base/checksums.txt.sig" -o checksums.txt.sig
+download "$base/checksums.txt.sig" --max-filesize 8192 -o checksums.txt.sig
 openssl dgst -sha256 -verify trusted.pem -signature checksums.txt.sig checksums.txt
 grep -Fxq "# version $tag" checksums.txt
 state=$(systemctl show portkeeper.service -p LoadState --value)
@@ -100,7 +106,7 @@ fi
 hash=$(awk '$2 == "install.sh" {print $1}' checksums.txt)
 printf '%s\n' "$hash" | grep -Eq '^[0-9a-f]{64}$'
 progress "Downloading install.sh"
-download --max-filesize 262144 "$base/install.sh" -o install.sh
+download "$base/install.sh" --max-filesize 262144 -o install.sh
 printf '%s  install.sh\n' "$hash" | sha256sum -c --strict -
 install -d -o root -g root -m 0755 /etc/portkeeper
 trust=/etc/portkeeper/release-trust.pem
@@ -109,7 +115,7 @@ if test -e "$trust" || test -L "$trust"; then
 else
   install -o root -g root -m 0644 trusted.pem "$trust"
 fi
-bash install.sh --admin-host __ADMIN_HOST__ --admin-port __ADMIN_PORT____OPEN_ADMIN_PORT__
+PORTKEEPER_PREFETCHED=1 bash install.sh --admin-host __ADMIN_HOST__ --admin-port __ADMIN_PORT____OPEN_ADMIN_PORT__
 app=$(cat /etc/portkeeper/install-root)
 test -x "$app/portkeeper"
 test -r /var/lib/portkeeper/config/config.yaml

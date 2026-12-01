@@ -91,6 +91,7 @@ verify_arch() {
   machine=$(od -An -tu1 -j18 -N2 -- "$1" | xargs)
   [[ "$signature" == '127 69 76 70 2 1' && "$machine" == "$expected" ]]
 }
+source_dir=$PWD
 cd "$tmp"
 download() {
   local url="$1" attempt code
@@ -98,7 +99,7 @@ download() {
   for attempt in 1 2 3 4; do
     progress "Downloading ${url##*/} (attempt $attempt/4)"
     if curl -q --proto '=https' --proto-redir '=https' --fail --silent --show-error --location \
-      --max-redirs 5 --connect-timeout 8 --max-time 90 -H 'Cache-Control: no-cache' "$url" "$@"; then
+      --max-redirs 5 --connect-timeout 8 --max-time 90 -H 'Cache-Control: no-cache' "$url?pk_nonce=$(openssl rand -hex 12)" "$@"; then
       return 0
     else
       code=$?
@@ -114,8 +115,12 @@ download() {
   return "$code"
 }
 progress "Verifying signed release $release_tag"
-download "$base/checksums.txt" --max-filesize 32768 -o checksums.txt
-download "$base/checksums.txt.sig" --max-filesize 8192 -o checksums.txt.sig
+if [[ "${PORTKEEPER_PREFETCHED:-0}" == 1 ]]; then
+  cp -- "$source_dir/checksums.txt" "$source_dir/checksums.txt.sig" .
+else
+  download "$base/checksums.txt" --max-filesize 32768 -o checksums.txt
+  download "$base/checksums.txt.sig" --max-filesize 8192 -o checksums.txt.sig
+fi
 openssl dgst -sha256 -verify "$trust" -signature checksums.txt.sig checksums.txt
 grep -Fxq "# version $release_tag" checksums.txt
 hash=$(awk -v asset="$asset" '$2 == asset {print $1}' checksums.txt)
