@@ -45,8 +45,31 @@ updater_status() {
 }
 
 request() {
-  curl -q --proto '=https' --proto-redir '=https' --connect-timeout 8 --max-time 90 \
-    --fail --silent --show-error --location --max-redirs 5 "$@"
+  local url="${@: -1}" attempt code request_url
+  local -a args=("${@:1:$#-1}")
+  # Calls with URL first are also supported.
+  if [[ "$1" == https://* ]]; then
+    url=$1
+    shift
+    args=("$@")
+  fi
+  for attempt in 1 2 3; do
+    request_url=$url
+    case "$url" in
+      */releases/download/*) request_url="$url?pk_nonce=$(openssl rand -hex 12)" ;;
+    esac
+    if curl -q --proto '=https' --proto-redir '=https' --connect-timeout 8 --max-time 90 \
+      --fail --silent --show-error --location --max-redirs 5 -H 'Cache-Control: no-cache' "${args[@]}" "$request_url"; then
+      return 0
+    else
+      code=$?
+    fi
+    printf 'Release request failed (attempt %s/3, curl exit %s): %s\n' "$attempt" "$code" "$url" >&2
+    case "$code" in 5|6|7|18|22|28|52|55|56) ;; *) break ;; esac
+    [[ "$attempt" -lt 3 ]] || break
+    sleep "$attempt"
+  done
+  return "$code"
 }
 
 running_version() {
