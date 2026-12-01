@@ -1459,6 +1459,58 @@ class _ServerViewState extends State<ServerView> {
     });
   }
 
+  Future<void> tlsCertificates() async {
+    await operation(() async {
+      final rotation = TLSRotation(api, widget.saveFavorites);
+      if (widget.profile.pendingCertificate != null) {
+        await rotation.confirmPending();
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('TLS certificate confirmed.')),
+          );
+        }
+        return;
+      }
+      final result = await api.call('GET', 'settings');
+      if (!mounted) return;
+      final admin = (result['config'] as Json)['admin'] as Json;
+      if (admin['https'] != true) {
+        throw const FormatException('Direct HTTPS must be enabled on the server.');
+      }
+      final values = await ask(context, 'TLS certificates', [
+        Input('Certificate file', value: admin['tls_cert_file'] as String? ?? ''),
+        Input('Private key file', value: admin['tls_key_file'] as String? ?? ''),
+      ], message: 'Absolute paths on the server. Use separate files from the current certificate and key so rollback remains possible.');
+      if (values == null || !mounted) return;
+      final cert = values[0].trim();
+      final key = values[1].trim();
+      if (!cert.startsWith('/') || !key.startsWith('/')) {
+        throw const FormatException('Enter absolute server file paths.');
+      }
+      if (cert == admin['tls_cert_file'] || key == admin['tls_key_file']) {
+        throw const FormatException('Use new certificate and key paths for safe rollback.');
+      }
+      final approved = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Restart PortKeeper?'),
+          content: const Text('Applying TLS certificate changes restarts PortKeeper. The connection will be temporarily unavailable. Without confirmation within 30 seconds the server will attempt to restore the previous TLS settings.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('OK')),
+          ],
+        ),
+      );
+      if (approved != true || !mounted) return;
+      await rotation.apply(cert, key);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('TLS certificate updated and confirmed.')),
+        );
+      }
+    });
+  }
+
   Future<void> settings() async {
     await operation(() async {
       final result = await api.call('GET', 'settings');
@@ -1613,6 +1665,11 @@ class _ServerViewState extends State<ServerView> {
             ]),
             adminGroup('SERVER', [
               adminItem(Icons.settings_outlined, 'Settings', 'Network, security and access defaults', settings),
+              adminItem(Icons.lock_outline, 'TLS certificates',
+                widget.profile.pendingCertificate != null
+                  ? 'Pending confirmation · tap to retry'
+                  : 'Certificate and private key paths',
+                tlsCertificates),
               if ((info['capabilities'] as List? ?? []).contains('updater'))
                 adminItem(Icons.system_update_alt, 'Server update',
                   (info['update'] is Map && info['update']['phase'] == 'available')
