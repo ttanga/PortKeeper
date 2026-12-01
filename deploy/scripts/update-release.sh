@@ -178,6 +178,28 @@ fi
 IFS= read -r intent < "$job/request"
 rm -f "$job/request"
 fi
+# TLS rotation uses only the fixed service-account helper. Keep the journal
+# until confirmation/recovery has been implemented by the transaction API.
+if [[ "$intent" == tls-apply ]]; then
+  available=$previous_available
+  [[ -n "$installed" ]] || { updater_status failed 'TLS rotation requires a healthy service.'; exit 1; }
+  tls_helper() {
+    runuser -u portkeeper -- "$install_root/portkeeper" -tls-local-change "$1"
+  }
+  updater_status installing 'Applying TLS transaction.'
+  if systemctl stop portkeeper.service && tls_helper apply && systemctl start portkeeper.service && healthy "$installed"; then
+    updater_status succeeded 'TLS configuration applied; local health verified.'
+    exit 0
+  fi
+  updater_status recovering 'Restoring previous TLS configuration.'
+  if systemctl stop portkeeper.service && tls_helper rollback && systemctl start portkeeper.service && healthy "$installed"; then
+    updater_status rolled_back 'Previous TLS configuration restored.'
+  else
+    updater_status failed 'TLS rollback requires operator recovery.'
+    exit 1
+  fi
+  exit 0
+fi
 # A fixed restart request shares the release worker lock. No caller-supplied
 # arguments or paths are passed to the privileged systemctl invocation.
 if [[ "$intent" == restart ]]; then
