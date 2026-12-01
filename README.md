@@ -7,6 +7,93 @@ PortKeeper temporarily allows TCP access to configured VPS ports for the source 
 
 This README describes installation, manual release updates, and recovery on Ubuntu VPS.
 
+## Mobile v2: automatic browser administrator and startup recovery
+
+The managed release installer (`install.sh`) creates the browser administrator
+`admin` when `/var/lib/portkeeper/admin.json` is absent. It generates a
+32-character hexadecimal password (128 bits of randomness), or reuses a
+previously saved bootstrap password if present with safe ownership and permissions.
+Existing administrator credentials are preserved on reinstall or update.
+
+Retrieve the initial password over SSH as root:
+
+```sh
+sudo cat /root/portkeeper-admin.txt
+```
+
+The initial password file is root-owned, mode `0600`, and contains plaintext.
+Store the password securely and remove the file after retrieval:
+
+```sh
+sudo rm -f /root/portkeeper-admin.txt
+```
+
+The installer does not print the password in its output. The application stores
+the password hash and session-signing secret separately in
+`/var/lib/portkeeper/admin.json`. The bootstrap password file is not a live
+credential store and may become stale after a manual password reset.
+
+To create or reset the browser administrator manually on a managed installation:
+
+```sh
+sudo /apps/golang/PortKeeper/portkeeper -admin-create -admin-user admin
+sudo systemctl restart portkeeper
+```
+
+Use the actual executable path from `systemctl cat portkeeper` on legacy hosts.
+The managed configuration is `/var/lib/portkeeper/config/config.yaml`.
+
+### Browser administration returns HTTP 404
+
+If browser credentials are missing, the device API remains available but the
+browser UI is not registered. PortKeeper logs a local diagnostic at startup;
+external clients receive a generic 404 without internal configuration details.
+
+```sh
+sudo ls -l /var/lib/portkeeper/admin.json
+sudo journalctl -u portkeeper -n 50 --no-pager
+curl -k -s -o /dev/null -w '%{http_code}\n' https://127.0.0.1:8083/
+```
+
+The local HTTPS check should return 200 when the browser UI is available.
+Use the configured administration port if different. The `-k` option is only
+for this local diagnostic, not normal remote access.
+
+### Restart limits and recovery
+
+The managed systemd unit uses:
+
+```ini
+[Unit]
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Restart=on-failure
+RestartSec=10s
+```
+
+Systemd permits at most five starts within a five-minute window before rate
+limiting further starts. Failed services are not retried indefinitely in a
+rapid crash loop. Inspect the local journal and correct the underlying problem
+before clearing the limit:
+
+```sh
+sudo systemctl status portkeeper --no-pager
+sudo journalctl -u portkeeper -n 50 --no-pager
+sudo systemctl reset-failed portkeeper
+sudo systemctl start portkeeper
+```
+
+**Update limitation:** the managed release installer provisions missing browser
+credentials and installs the updated systemd unit when installing a new release.
+The in-app updater currently replaces the binary without applying these
+installer changes. Re-running the installer for an already healthy identical
+release can also skip unit replacement. Verify effective settings with
+`systemctl show portkeeper -p StartLimitIntervalUSec -p StartLimitBurst -p RestartUSec`.
+These changes require a release containing the updated installer and unit;
+older published releases are unchanged.
+
 ## 1. Releases
 
 GitHub Actions builds and tests release binaries for amd64 and arm64. It does not connect to VPS hosts. Publish a version using Actions → PortKeeper Release → Run workflow on main. No deployment SSH keys or VPS secrets are required.
