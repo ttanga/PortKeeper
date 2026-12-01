@@ -237,7 +237,6 @@ class _EnrollmentDialogState extends State<EnrollmentDialog> {
   bool pickingKey = false;
   String? keyFileError;
   String? submissionError;
-  String? submissionProgress;
   bool submitting = false;
 
   Future<void> submit() async {
@@ -250,17 +249,19 @@ class _EnrollmentDialogState extends State<EnrollmentDialog> {
       Navigator.pop(context, result);
       return;
     }
-    setState(() { submitting = true; submissionError = null; submissionProgress = 'Preparing enrollment'; });
+    FocusScope.of(context).unfocus();
+    setState(() { submitting = true; submissionError = null; });
     try {
-      final success = await callback(result, (value) {
-        if (mounted) setState(() => submissionProgress = value);
-      });
-      if (success && mounted) Navigator.pop(context);
-    } catch (e) {
-      if (mounted) setState(() => submissionError = displayError(e));
+      final success = await Navigator.push<bool>(
+        context,
+        MaterialPageRoute(builder: (_) => EnrollmentProgress(
+          run: (progress) => callback(result, progress),
+        )),
+      );
+      if (success == true && mounted) Navigator.pop(context);
     } finally {
       for (var i = 6; i <= 8; i++) { result[i] = ''; }
-      if (mounted) setState(() { submitting = false; submissionProgress = null; });
+      if (mounted) setState(() => submitting = false);
     }
   }
 
@@ -366,10 +367,6 @@ class _EnrollmentDialogState extends State<EnrollmentDialog> {
             content: Text(submissionError!),
             actions: [TextButton(onPressed: () => setState(() => submissionError = null), child: const Text('Close'))],
           ),
-        if (submissionProgress != null) ...[
-          const LinearProgressIndicator(),
-          Text(submissionProgress!),
-        ],
         AbsorbPointer(absorbing: submitting, child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -488,6 +485,124 @@ class _EnrollmentDialogState extends State<EnrollmentDialog> {
       ),
     ]))),
   ));
+}
+
+class EnrollmentProgress extends StatefulWidget {
+  const EnrollmentProgress({super.key, required this.run});
+  final Future<bool> Function(ValueChanged<String>) run;
+
+  @override
+  State<EnrollmentProgress> createState() => _EnrollmentProgressState();
+}
+
+class _EnrollmentProgressState extends State<EnrollmentProgress> {
+  final scroll = ScrollController();
+  final steps = <String>['Preparing enrollment'];
+  bool running = true;
+  bool succeeded = false;
+  String? failure;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(execute());
+    });
+  }
+
+  void scrollToEnd() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && scroll.hasClients) {
+        unawaited(scroll.animateTo(scroll.position.maxScrollExtent,
+          duration: const Duration(milliseconds: 200), curve: Curves.easeOut));
+      }
+    });
+  }
+
+  Future<void> execute() async {
+    try {
+      final success = await widget.run((value) {
+        if (!mounted || steps.last == value) return;
+        setState(() => steps.add(value));
+        scrollToEnd();
+      });
+      if (!mounted) return;
+      setState(() {
+        succeeded = success;
+        if (!success) failure = 'Enrollment cancelled.';
+      });
+    } catch (e) {
+      if (mounted) setState(() => failure = displayError(e));
+    } finally {
+      if (mounted) {
+        setState(() => running = false);
+        scrollToEnd();
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    scroll.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+    canPop: !running && !succeeded,
+    child: Scaffold(
+      appBar: AppBar(title: const Text('Server setup'), automaticallyImplyLeading: !running && !succeeded),
+      body: SafeArea(child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (running) const LinearProgressIndicator(),
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Text(running ? 'Setting up PortKeeper…' : succeeded ? 'Setup completed' : 'Setup stopped',
+              style: Theme.of(context).textTheme.titleLarge),
+          ),
+          Expanded(child: ListView(
+            controller: scroll,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            children: [
+              for (var i = 0; i < steps.length; i++)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 9),
+                  child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    SizedBox(width: 24, height: 24, child:
+                      i < steps.length - 1 || succeeded
+                        ? const Icon(Icons.check_circle_outline, color: Colors.green)
+                        : running
+                          ? const Padding(padding: EdgeInsets.all(3), child: CircularProgressIndicator(strokeWidth: 2))
+                          : Icon(Icons.error_outline, color: Theme.of(context).colorScheme.error)),
+                    const SizedBox(width: 12),
+                    Expanded(child: Text(steps[i], style: TextStyle(
+                      color: i < steps.length - 1 || succeeded ? Colors.green : null,
+                    ))),
+                  ]),
+                ),
+              if (failure != null)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  child: SelectableText(failure!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+                ),
+              if (succeeded)
+                const ListTile(leading: Icon(Icons.check_circle, color: Colors.green),
+                  title: Text('Server connected successfully')),
+            ],
+          )),
+          if (!running)
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: FilledButton(
+                onPressed: () => Navigator.pop(context, succeeded),
+                child: Text(succeeded ? 'Done' : 'Close'),
+              ),
+            ),
+        ],
+      )),
+    ),
+  );
 }
 
 class Home extends StatefulWidget {
