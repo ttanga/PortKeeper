@@ -430,6 +430,26 @@ class TLSRotation {
           requiredCertificate: certificate,
           body: {'transaction_id': id, 'fingerprint': fingerprint});
       } catch (_) {
+        Json? status;
+        try {
+          status = await api.call('POST', 'tls/status',
+            requiredCertificate: profile.certificate,
+            body: {'transaction_id': id});
+        } catch (_) {
+          // Connectivity alone cannot establish rollback.
+        }
+        if (status?['phase'] == 'rolled_back' && status?['transaction_id'] == id) {
+          profile.pendingCertificate = null;
+          profile.tlsTransactionID = null;
+          try {
+            await persist();
+          } catch (_) {
+            profile.pendingCertificate = certificate;
+            profile.tlsTransactionID = id;
+            rethrow;
+          }
+          throw const FormatException('The server restored the previous TLS settings.');
+        }
         await Future<void>.delayed(const Duration(milliseconds: 500));
         continue;
       }
