@@ -2,6 +2,9 @@ package portkeeper
 
 import (
 	"errors"
+	"encoding/base64"
+	"encoding/pem"
+	"crypto/x509"
 	"encoding/json"
 	"fmt"
 	"time"
@@ -73,6 +76,12 @@ func serveUpdate(w http.ResponseWriter, r *http.Request, action, root string) {
 				status.LastChecked = status.Time
 			}
 			writeAdminJSON(w, http.StatusOK, status)
+		case "policy":
+			raw, err := os.ReadFile(filepath.Join(root, "status", "release-policy.json"))
+			if err != nil { v2Error(w, http.StatusServiceUnavailable, "release_policy_unavailable"); return }
+			var policy map[string]any
+			if json.Unmarshal(raw, &policy) != nil { v2Error(w, http.StatusServiceUnavailable, "release_policy_unavailable"); return }
+			writeAdminJSON(w, http.StatusOK, policy)
 		case "history":
 			var history []updateStatus
 			err := readPrivateJSON(filepath.Join(root, "status", "history.json"), &history)
@@ -91,29 +100,41 @@ func serveUpdate(w http.ResponseWriter, r *http.Request, action, root string) {
 		}
 		return
 	}
-	if r.Method != http.MethodPost || (action != "check" && action != "start" && action != "restart") {
+	if r.Method != http.MethodPost || (action != "check" && action != "start" && action != "restart" && action != "policy") {
 		v2Error(w, http.StatusMethodNotAllowed, "method_not_allowed")
 		return
 	}
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1))
-	if err != nil || len(body) != 0 {
-		v2Error(w, http.StatusBadRequest, "empty_body_required")
-		return
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 20000))
+	if err != nil { v2Error(w, http.StatusBadRequest, "invalid_update_request"); return }
+	var options struct { Verify *bool `json:"verify_signature"`; Key string `json:"public_key"` }
+	if len(body) != 0 {
+		if (action != "start" && action != "policy") || json.Unmarshal(body, &options) != nil || options.Verify == nil || (action == "start" && options.Key != "") {
+			v2Error(w, http.StatusBadRequest, "invalid_update_request"); return
+		}
+	}
+	if action == "policy" && options.Verify == nil { v2Error(w, http.StatusBadRequest, "invalid_update_request"); return }
+	if options.Key != "" {
+		block, rest := pem.Decode([]byte(options.Key))
+		if block == nil || block.Type != "PUBLIC KEY" || len(strings.TrimSpace(string(rest))) != 0 { v2Error(w, http.StatusBadRequest, "invalid_public_key"); return }
+		if _, err := x509.ParsePKIXPublicKey(block.Bytes); err != nil { v2Error(w, http.StatusBadRequest, "invalid_public_key"); return }
+		options.Key = base64.StdEncoding.EncodeToString(pem.EncodeToMemory(block))
 	}
 	if status.Phase == "checking" || status.Phase == "installing" || status.Phase == "recovering" {
 		v2Error(w, http.StatusConflict, "update_in_progress")
 		return
 	}
 	intent := "check"
+	if action == "policy" { intent = fmt.Sprintf("policy %t %s", *options.Verify, options.Key) }
 	if action == "restart" {
 		intent = "restart"
 	}
 	if action == "start" {
-		if status.Phase != "available" || !stableRelease.MatchString(status.Available) {
+		if (status.Phase != "available" && status.Phase != "failed") || !stableRelease.MatchString(status.Available) {
 			v2Error(w, http.StatusConflict, "update_not_available")
 			return
 		}
 		intent = "start " + status.Available
+		if options.Verify != nil { intent += fmt.Sprintf(" %t", *options.Verify) }
 	}
 	// The root worker claims a complete request with one rename. A hard link
 	// publishes the completed temp file and provides O_EXCL-like semantics.
