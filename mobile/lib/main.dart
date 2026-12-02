@@ -1954,6 +1954,11 @@ class _ServerViewState extends State<ServerView> {
             ]),
             adminGroup('SERVER', [
               adminItem(Icons.settings_outlined, 'Settings', 'Network, security and access defaults', settings),
+              adminItem(Icons.people_outline, 'Automation clients', 'Clients and port permissions', () async {
+                await Navigator.push(context, MaterialPageRoute<void>(
+                  builder: (_) => RegistryPage(api, ports, portData['public_base_url'] as String? ?? ''),
+                ));
+              }),
               if ((info['capabilities'] as List? ?? []).contains('updater'))
                 adminItem(Icons.system_update_alt, 'Server update',
                   (info['update'] is Map && info['update']['phase'] == 'available')
@@ -1965,11 +1970,6 @@ class _ServerViewState extends State<ServerView> {
               adminItem(Icons.download, 'Import configuration', 'Import from JSON', () => transfer('import')),
             ]),
             adminGroup('SECURITY & ACCESS', [
-              adminItem(Icons.people_outline, 'Automation clients', 'Clients and port permissions', () async {
-                await Navigator.push(context, MaterialPageRoute<void>(
-                  builder: (_) => RegistryPage(api, ports, portData['public_base_url'] as String? ?? ''),
-                ));
-              }),
               adminItem(Icons.smartphone, 'Devices', 'Authorized administrator devices', () => openManagement('devices')),
               adminItem(Icons.assignment_outlined, 'Audit', 'Access and activity history', () => openManagement('audit')),
               if ((info['capabilities'] as List? ?? []).contains('admin_password'))
