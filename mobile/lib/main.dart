@@ -11,19 +11,41 @@ import 'portkeeper.dart';
 
 void main() => runApp(const PortKeeperApp());
 
-class PortKeeperApp extends StatelessWidget {
+class PortKeeperApp extends StatefulWidget {
   const PortKeeperApp({super.key});
 
   @override
-  Widget build(BuildContext context) => MaterialApp(
+  State<PortKeeperApp> createState() => _PortKeeperAppState();
+}
+
+class _PortKeeperAppState extends State<PortKeeperApp> {
+  final dark = ValueNotifier<bool>(false);
+  @override
+  void initState() {
+    super.initState();
+    unawaited(loadTheme());
+  }
+  Future<void> loadTheme() async {
+    try {
+      final value = await native.invokeMethod<bool>('loadDarkTheme');
+      if (mounted) dark.value = value ?? false;
+    } catch (_) { /* Default to light theme. */ }
+  }
+  @override
+  void dispose() { dark.dispose(); super.dispose(); }
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<bool>(
+    valueListenable: dark,
+    builder: (context, enabled, _) => MaterialApp(
+    themeMode: enabled ? ThemeMode.dark : ThemeMode.light,
     title: 'PortKeeper',
     theme: ThemeData(colorSchemeSeed: const Color(0xff246d68)),
     darkTheme: ThemeData(
       colorSchemeSeed: const Color(0xff64bcb1),
       brightness: Brightness.dark,
     ),
-    home: const Home(),
-  );
+    home: Home(dark: dark),
+  ));
 }
 
 Future<bool> confirm(
@@ -831,7 +853,8 @@ class _TLSProgressState extends State<TLSProgress> {
 }
 
 class Home extends StatefulWidget {
-  const Home({super.key});
+  const Home({super.key, this.dark});
+  final ValueNotifier<bool>? dark;
   @override
   State<Home> createState() => _HomeState();
 }
@@ -1107,10 +1130,10 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           const CustomPaint(size: Size(30, 30), painter: PortKeeperLogoPainter()),
           const SizedBox(width: 8),
           if (tab == 0 && profile != null)
-            Expanded(
+            Flexible(
               child: DropdownButton<ServerProfile>(
                 value: profile,
-                isExpanded: true,
+                isExpanded: false,
                 underline: const SizedBox.shrink(),
                 items: profiles
                     .map(
@@ -1135,6 +1158,11 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
               onPressed: onboarding != null || loading ? null : () => add(true),
               icon: const Icon(Icons.add),
             ),
+          IconButton(
+            tooltip: 'Settings',
+            icon: const Icon(Icons.settings_outlined),
+            onPressed: () => Navigator.push<void>(context, MaterialPageRoute(builder: (_) => AppSettings(dark: widget.dark))),
+          ),
         ],
       ),
       body: SafeArea(
@@ -3143,4 +3171,32 @@ class PortKeeperLogoPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant PortKeeperLogoPainter oldDelegate) => false;
+}
+
+class AppSettings extends StatelessWidget {
+  const AppSettings({super.key, required this.dark});
+  final ValueNotifier<bool>? dark;
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Settings')),
+    body: ListView(children: [
+      if (dark != null)
+        ValueListenableBuilder<bool>(
+          valueListenable: dark!,
+          builder: (context, enabled, _) => SwitchListTile(
+            title: const Text('Dark theme'),
+            value: enabled,
+            onChanged: (value) async {
+              try {
+                final saved = await native.invokeMethod<bool>('saveDarkTheme', {'enabled': value});
+                if (saved != true) throw StateError('Could not save theme.');
+                dark!.value = value;
+              } catch (e) {
+                if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(displayError(e))));
+              }
+            },
+          ),
+        ),
+    ]),
+  );
 }

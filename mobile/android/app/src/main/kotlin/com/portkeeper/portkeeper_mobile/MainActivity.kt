@@ -29,6 +29,8 @@ class MainActivity : FlutterActivity() {
                     val settings = getSharedPreferences("profiles", MODE_PRIVATE)
                     when (call.method) {
                         "deviceName" -> result.success(listOf(android.os.Build.MANUFACTURER, android.os.Build.MODEL).filter { it.isNotBlank() }.distinct().joinToString(" "))
+                        "loadDarkTheme" -> result.success(settings.getBoolean("darkTheme", false))
+                        "saveDarkTheme" -> result.success(settings.edit().putBoolean("darkTheme", call.argument<Boolean>("enabled")!!).commit())
                         "loadSelectedServer" -> result.success(settings.getString("selectedServer", null))
                         "saveSelectedServer" -> result.success(settings.edit()
                             .putString("selectedServer", call.argument<String>("alias")!!).commit())
