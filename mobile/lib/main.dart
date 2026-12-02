@@ -1449,7 +1449,7 @@ class ServerView extends StatefulWidget {
   State<ServerView> createState() => _ServerViewState();
 }
 
-class _ServerViewState extends State<ServerView> {
+class _ServerViewState extends State<ServerView> with WidgetsBindingObserver {
   late final api = PortKeeperApi(widget.profile);
   Json portData = {};
   Json access = {};
@@ -1461,6 +1461,9 @@ class _ServerViewState extends State<ServerView> {
   bool loading = true;
   bool busy = false;
   late final Timer ticker;
+  bool foreground = true;
+  bool resumePending = false;
+  Future<void>? refreshInFlight;
   List<Json> get rules => objects(portData, 'rules');
   List<Json> get ports =>
       {for (final r in rules.reversed) r['port_id'] as String: r}.values
@@ -1469,6 +1472,9 @@ class _ServerViewState extends State<ServerView> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    foreground = WidgetsBinding.instance.lifecycleState == null ||
+        WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
     ticker = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!widget.advanced) setState(() {});
     });
@@ -1491,18 +1497,56 @@ class _ServerViewState extends State<ServerView> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     ticker.cancel();
     super.dispose();
   }
 
-  Future<void> refresh() async {
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    foreground = state == AppLifecycleState.resumed;
+    if (foreground) {
+      resumePending = true;
+      refreshOnResume();
+    }
+  }
+
+  void refreshOnResume() {
+    if (!mounted || !foreground || !resumePending || busy ||
+        refreshInFlight != null || loading ||
+        widget.profile.pendingCertificate != null) {
+      return;
+    }
+    resumePending = false;
+    unawaited(refresh());
+  }
+
+  Future<void> refresh() {
+    final current = refreshInFlight;
+    if (current != null) return current;
+    final request = fetchAccess();
+    refreshInFlight = request;
+    return request.whenComplete(() {
+      refreshInFlight = null;
+      refreshOnResume();
+    });
+  }
+
+  Future<void> fetchAccess() async {
+    if (!foreground) {
+      resumePending = true;
+      if (mounted) setState(() => loading = false);
+      return;
+    }
+    if (mounted) setState(() => error = null);
+    for (var attempt = 0; attempt < 2; attempt++) {
     try {
       final result = await Future.wait([
         api.call('GET', 'ports'),
         if (!widget.advanced) api.call('GET', 'access'),
         api.call('GET', 'info'),
       ]);
-      if (!mounted) return;
+      if (!mounted || !foreground || resumePending) return;
       setState(() {
         portData = result[0];
         info = result.last;
@@ -1514,9 +1558,18 @@ class _ServerViewState extends State<ServerView> {
         }
       });
     } catch (e) {
-      if (mounted) setState(() => error = displayError(e));
+      if (!mounted || !foreground || resumePending) return;
+      if (attempt == 0 && (e is SocketException || e is HttpException ||
+          e is TimeoutException)) {
+        await Future<void>.delayed(const Duration(seconds: 1));
+        if (!mounted || !foreground || resumePending) return;
+        continue;
+      }
+      setState(() => error = displayError(e));
     } finally {
       if (mounted) setState(() => loading = false);
+    }
+    return;
     }
   }
 
@@ -1535,7 +1588,10 @@ class _ServerViewState extends State<ServerView> {
     } catch (e) {
       if (mounted) setState(() => error = displayError(e));
     } finally {
-      if (mounted) setState(() => busy = false);
+      if (mounted) {
+        setState(() => busy = false);
+        refreshOnResume();
+      }
     }
   }
 
