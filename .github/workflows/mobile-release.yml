@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Mobile version (e.g. 1.0.0)'
+        description: 'Mobile version (e.g. 1.0.0 or v1.0.0)'
         required: true
         type: string
 permissions:
@@ -28,9 +28,12 @@ jobs:
           VERSION: ${{ inputs.version || github.ref_name }}
         run: |
           set -euo pipefail
-          VERSION="${VERSION#mobile-v}"
-          VERSION="${VERSION#v}"
-          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          if [[ "$VERSION" =~ ^[[:space:]]*(mobile-v|v)?[[:space:]]*((0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))[[:space:]]*$ ]]; then
+            VERSION="${BASH_REMATCH[2]}"
+          else
+            echo "::error::Invalid mobile version. Use 1.0.0 or v1.0.0."
+            exit 1
+          fi
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
       - run: flutter pub get
         working-directory: mobile
