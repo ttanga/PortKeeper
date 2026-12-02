@@ -105,6 +105,14 @@ class ServerProfile {
   };
 }
 
+Future<String?> loadSelectedServer() async =>
+    native.invokeMethod<String>('loadSelectedServer');
+
+Future<void> saveSelectedServer(String? alias) async {
+  final saved = await native.invokeMethod<bool>('saveSelectedServer', {'alias': alias ?? ''});
+  if (saved != true) throw StateError('Could not save selected server.');
+}
+
 Future<List<ServerProfile>> loadProfiles() async {
   final raw = await native.invokeMethod<String>('load') ?? '[]';
   return (jsonDecode(raw) as List)

@@ -844,16 +844,26 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   Future<void> reload() async {
     try {
       final stored = await loadProfiles();
+      final alias = await loadSelectedServer();
       if (!mounted) return;
       setState(() {
         profiles = stored;
-        selected = stored.firstOrNull;
+        selected = stored.where((p) => p.alias == alias).firstOrNull ?? stored.firstOrNull;
         error = null;
       });
     } catch (e) {
       if (mounted) setState(() => error = displayError(e));
     } finally {
       if (mounted) setState(() => loading = false);
+    }
+  }
+
+  Future<void> rememberSelection(ServerProfile? profile) async {
+    if (mounted) setState(() => selected = profile);
+    try {
+      await saveSelectedServer(profile?.alias);
+    } catch (e) {
+      if (mounted) setState(() => error = displayError(e));
     }
   }
 
@@ -971,6 +981,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           tab = 0;
         });
       }
+      await rememberSelection(profile);
       return true;
     } finally {
       for (var i = 6; i <= 8; i++) {
@@ -1002,6 +1013,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           if (selected == profile) selected = next.firstOrNull;
         });
       }
+      await rememberSelection(selected);
       await native.invokeMethod<bool>('keyDelete', {'alias': profile.alias});
     } catch (e) {
       if (mounted) setState(() => error = displayError(e));
@@ -1042,7 +1054,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                     .toList(),
                 onChanged: onboarding != null
                     ? null
-                    : (p) => setState(() => selected = p),
+                    : (p) => unawaited(rememberSelection(p)),
               ),
             ),
         ],
@@ -1113,7 +1125,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                             onOpen: onboarding != null
                                 ? null
                                 : () async {
-                                    setState(() => selected = p);
+                                    unawaited(rememberSelection(p));
                                     await Navigator.push(context, MaterialPageRoute<void>(builder: (_) => Scaffold(
                                       appBar: AppBar(title: Text(p.label)),
                                       body: SafeArea(child: ServerView(profile: p, advanced: true, saveFavorites: () async {})),

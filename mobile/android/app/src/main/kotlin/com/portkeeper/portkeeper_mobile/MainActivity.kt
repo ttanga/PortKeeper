@@ -29,6 +29,9 @@ class MainActivity : FlutterActivity() {
                     val settings = getSharedPreferences("profiles", MODE_PRIVATE)
                     when (call.method) {
                         "deviceName" -> result.success(listOf(android.os.Build.MANUFACTURER, android.os.Build.MODEL).filter { it.isNotBlank() }.distinct().joinToString(" "))
+                        "loadSelectedServer" -> result.success(settings.getString("selectedServer", null))
+                        "saveSelectedServer" -> result.success(settings.edit()
+                            .putString("selectedServer", call.argument<String>("alias")!!).commit())
                         "loadKnownSSHHosts" -> result.success(settings.getString("knownSSHHosts", "{}"))
                         "saveKnownSSHHosts" -> result.success(settings.edit()
                             .putString("knownSSHHosts", call.argument<String>("hosts")!!).commit())

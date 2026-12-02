@@ -18,6 +18,12 @@ import UIKit
         switch call.method {
         case "deviceName":
           result(self.deviceModelName())
+        case "loadSelectedServer":
+          result(UserDefaults.standard.string(forKey: "portkeeper.selectedServer"))
+        case "saveSelectedServer":
+          guard let alias = args["alias"] as? String else { throw NativeError.invalid }
+          UserDefaults.standard.set(alias, forKey: "portkeeper.selectedServer")
+          result(true)
         case "loadKnownSSHHosts":
           result(UserDefaults.standard.string(forKey: "portkeeper.knownSSHHosts") ?? "{}")
         case "saveKnownSSHHosts":

@@ -7,6 +7,25 @@ import 'package:portkeeper_mobile/portkeeper.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  test('selected server persists independently of profiles', () async {
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    String? stored;
+    messenger.setMockMethodCallHandler(native, (call) async {
+      if (call.method == 'loadSelectedServer') return stored;
+      if (call.method == 'saveSelectedServer') {
+        stored = (call.arguments as Map)['alias'] as String;
+        return true;
+      }
+      fail('Unexpected native call ${call.method}');
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(native, null));
+    expect(await loadSelectedServer(), isNull);
+    await saveSelectedServer('server-two');
+    expect(await loadSelectedServer(), 'server-two');
+    await saveSelectedServer(null);
+    expect(await loadSelectedServer(), '');
+  });
+
   test('trusted SSH hosts persist separately from profiles', () async {
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
