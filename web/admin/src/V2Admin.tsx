@@ -112,7 +112,7 @@ export function AutomationAdmin({ api, rules, origin, initialPort }: { api: API;
   const [portClients, setPortClients] = useState<string[]>([]);
   const [issued, setIssued] = useState<Issued>();
   const [credentialPort, setCredentialPort] = useState("");
-  const [exportTab, setExportTab] = useState("credentials");
+  const [exportTab, setExportTab] = useState("all");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -163,7 +163,7 @@ export function AutomationAdmin({ api, rules, origin, initialPort }: { api: API;
       if (result.secret) {
         setIssued({ id: result.client.id, ports: result.client.ports, secret: result.secret });
         setCredentialPort(result.client.ports[0] ?? "");
-        setExportTab("credentials");
+        setExportTab("all");
       }
       await load(result.client.id);
       if (action === "revoke" || action === "save") setEditing(false);
@@ -214,7 +214,7 @@ export function AutomationAdmin({ api, rules, origin, initialPort }: { api: API;
     </form>}
     {issued && <section className="credential-export">
       <h3>{t("save_this_secret_now")}</h3><p>{t("it_is_shown_once_protect_the_curl_config_like_a_password")}</p>
-      <div className="credential-tabs" role="tablist">{["credentials","all","port","command"].map(tab => <button type="button" role="tab" aria-selected={exportTab === tab} className={exportTab === tab ? "active compact" : "secondary compact"} key={tab} onClick={() => setExportTab(tab)}>{t("export_tab_" + tab)}</button>)}</div>
+      <div className="credential-tabs" role="tablist">{["all","credentials","port","command"].map(tab => <button type="button" role="tab" aria-selected={exportTab === tab} className={exportTab === tab ? "active compact" : "secondary compact"} key={tab} onClick={() => setExportTab(tab)}>{t("export_tab_" + tab)}</button>)}</div>
       {(exportTab === "port" || exportTab === "command" || exportTab === "credentials") && <div className="styled-port-picker"><label>{t("port")}</label><details><summary>{unique.find(p => p.port_id === credentialPort)?.service_name || credentialPort || t("choose_a_permitted_port")}</summary><div className="styled-port-options">{unique.filter(p => issued.ports.includes(p.port_id!)).map(p => <button type="button" className="secondary compact" key={p.port_id} onClick={e => {setCredentialPort(p.port_id!); e.currentTarget.closest("details")?.removeAttribute("open");}}>{p.service_name || p.port} · TCP {p.port}</button>)}</div></details></div>}
       <p>{t("export_help_" + exportTab)}</p>
       {(() => {
