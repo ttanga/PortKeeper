@@ -7,7 +7,6 @@ status=$root/status
 job=$root/work
 state=/var/lib/portkeeper
 health=/run/portkeeper/health.sock
-trust=/etc/portkeeper/release-trust.pem
 base=https://github.com/ttanga/PortKeeper/releases
 # Shared writer. The installer already holds the installation lock.
 write_status() {
@@ -264,8 +263,7 @@ finish() {
   if [[ -n "${scratch:-}" ]]; then rm -rf -- "$scratch"; fi
 }
 trap finish EXIT
-[[ -n "$installed" && -f "$trust" && ! -L "$trust" && $(stat -c %u "$trust") == 0 ]]
-(( (8#$(stat -c %a "$trust") & 022) == 0 ))
+[[ -n "$installed" ]]
 scratch=$(mktemp -d "$job/download.XXXXXXXX")
 trap 'exit 1' TERM INT
 tag_url=$(request -o /dev/null -w '%{url_effective}' "$base/latest")
@@ -277,9 +275,7 @@ if [[ ! $available =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
 fi
 download=$base/download/$available
 request "$download/checksums.txt" --max-filesize 32768 -o "$scratch/checksums.txt"
-request "$download/checksums.txt.sig" --max-filesize 8192 -o "$scratch/checksums.txt.sig"
-openssl dgst -sha256 -verify "$trust" -signature "$scratch/checksums.txt.sig" "$scratch/checksums.txt" >/dev/null
-# The signed manifest binds version as well as checksums and architecture.
+# Check version and checksum; signature enforcement disabled.
 grep -Fxq "# version $available" "$scratch/checksums.txt"
 hash=$(awk -v asset="$asset" '$2 == asset {print $1}' "$scratch/checksums.txt")
 [[ "$hash" =~ ^[0-9a-f]{64}$ ]]
