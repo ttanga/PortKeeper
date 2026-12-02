@@ -1109,13 +1109,13 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> remove(ServerProfile profile) async {
+  Future<bool> remove(ServerProfile profile, BuildContext pageContext) async {
     if (!await confirm(
-      context,
+      pageContext,
       'Remove server profile?',
-      'This removes the device key from this phone. Revoke the server registration from Devices or using the local recovery CLI.',
-    )) {
-      return;
+      'Remove this server configuration and device key from this phone? The server itself will not be changed. Revoke its device registration separately if needed.',
+    ) || !mounted) {
+      return false;
     }
     try {
       final next = profiles.where((p) => p.alias != profile.alias).toList();
@@ -1125,13 +1125,15 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           profiles = next;
           serverStatuses.remove(profile.alias);
           updateNotices.removeWhere((p, _) => p.alias == profile.alias);
-          if (selected == profile) selected = next.firstOrNull;
+          if (selected?.alias == profile.alias) selected = next.firstOrNull;
         });
       }
       await rememberSelection(selected);
       await native.invokeMethod<bool>('keyDelete', {'alias': profile.alias});
+      return true;
     } catch (e) {
       if (mounted) setState(() => error = displayError(e));
+      return !profiles.any((p) => p.alias == profile.alias);
     }
   }
 
@@ -1256,14 +1258,11 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                                     unawaited(rememberSelection(p));
                                     await Navigator.push(context, MaterialPageRoute<void>(builder: (_) => Scaffold(
                                       appBar: AppBar(title: Text(p.label)),
-                                      body: SafeArea(child: ServerView(profile: p, advanced: true, saveFavorites: () async {})),
+                                      body: SafeArea(child: ServerView(profile: p, advanced: true, saveFavorites: () async {}, onRemove: (pageContext) => remove(p, pageContext))),
                                     )));
-                                    if (mounted) setState(() => serverStatuses[p.alias] = checkServerStatus(p));
+                                    if (mounted && profiles.any((item) => item.alias == p.alias)) setState(() => serverStatuses[p.alias] = checkServerStatus(p));
                                   },
                             onReenroll: onboarding != null ? null : () => add(false, previous: p),
-                            onRemove: onboarding != null
-                                ? null
-                                : () => remove(p),
                           ),
                       ],
                     ),
@@ -1325,14 +1324,12 @@ class ProfileTile extends StatefulWidget {
     this.status,
     this.onRefreshStatus,
     this.onOpen,
-    this.onRemove,
     this.onReenroll,
   });
   final ServerProfile profile;
   final Future<Json>? status;
   final VoidCallback? onRefreshStatus;
   final VoidCallback? onOpen;
-  final VoidCallback? onRemove;
   final VoidCallback? onReenroll;
 
   @override
@@ -1417,7 +1414,10 @@ class _ProfileTileState extends State<ProfileTile> {
           child: Icon(Icons.circle, size: 12, color: denied ? Colors.amber
               : failure != null ? Colors.red : info != null ? Colors.green : Colors.grey),
         ),
-        trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+        contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+        horizontalTitleGap: 8,
+        minLeadingWidth: 12,
+        trailing: available == null && !(denied && widget.onReenroll != null) ? null : Row(mainAxisSize: MainAxisSize.min, children: [
           if (available != null)
             Tooltip(message: 'Update $available available',
               child: const Icon(Icons.system_update_alt, color: Colors.amber)),
@@ -1427,11 +1427,6 @@ class _ProfileTileState extends State<ProfileTile> {
               onPressed: widget.onReenroll,
               icon: const Icon(Icons.key, color: Colors.amber),
             ),
-          IconButton(
-            tooltip: 'Remove profile',
-            onPressed: widget.onRemove,
-            icon: const Icon(Icons.delete_outline, color: Colors.red),
-          ),
         ]),
       );
     },
@@ -1444,10 +1439,12 @@ class ServerView extends StatefulWidget {
     required this.profile,
     required this.advanced,
     required this.saveFavorites,
+    this.onRemove,
   });
   final ServerProfile profile;
   final bool advanced;
   final Future<void> Function() saveFavorites;
+  final Future<bool> Function(BuildContext)? onRemove;
   @override
   State<ServerView> createState() => _ServerViewState();
 }
@@ -1957,6 +1954,17 @@ class _ServerViewState extends State<ServerView> {
     ),
   );
 
+  Future<void> removeLocalProfile() async {
+    if (busy || widget.onRemove == null) return;
+    setState(() => busy = true);
+    try {
+      final removed = await widget.onRemove!(context);
+      if (mounted && removed) Navigator.pop(context);
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
   Widget adminGroup(String title, List<Widget> items) => Padding(
     padding: const EdgeInsets.only(top: 20),
     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -2042,6 +2050,20 @@ class _ServerViewState extends State<ServerView> {
                 adminItem(Icons.verified_user_outlined, 'Release signature verification', 'Default update verification and public key', releasePolicy),
               adminItem(Icons.lock_outline, 'TLS certificates', widget.profile.pendingCertificate != null ? 'Pending confirmation · tap to retry' : 'Certificate and private key paths', tlsCertificates),
             ]),
+            if (widget.onRemove != null) ...[
+              const SizedBox(height: 24),
+              const Divider(),
+              const SizedBox(height: 12),
+              Text('LOCAL PROFILE', style: Theme.of(context).textTheme.labelMedium),
+              const SizedBox(height: 8),
+              FilledButton.icon(
+                style: FilledButton.styleFrom(backgroundColor: Theme.of(context).colorScheme.error, foregroundColor: Theme.of(context).colorScheme.onError),
+                onPressed: busy ? null : removeLocalProfile,
+                icon: const Icon(Icons.delete_outline),
+                label: const Text('Remove server'),
+              ),
+              const Text('Removes this server from this app only.'),
+            ],
           ],
           if (!widget.advanced && sorted.isEmpty && error == null)
             const Padding(
