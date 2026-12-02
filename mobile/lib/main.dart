@@ -2613,7 +2613,6 @@ class _CredentialDialogState extends State<CredentialDialog> {
     }
     final content = switch (mode) {
       'all' => entries.isEmpty ? '' : '$credentials${entries.values.join()}',
-      'port' => url == null || !entries.containsKey(url) ? '' : '$credentials${entries[url]}',
       'command' => url == null ? '' : 'curl --digest --request POST --user "$credential" "$url"',
       _ => credentials,
     };
@@ -2630,9 +2629,8 @@ class _CredentialDialogState extends State<CredentialDialog> {
             value: mode,
             items: const [
               DropdownMenuItem(value: 'all', child: Text('All allowed ports')),
-              DropdownMenuItem(value: 'credentials', child: Text('Credentials only')),
-              DropdownMenuItem(value: 'port', child: Text('Single port')),
-              DropdownMenuItem(value: 'command', child: Text('curl command')),
+              DropdownMenuItem(value: 'credentials', child: Text('Credentials + port URL')),
+              DropdownMenuItem(value: 'command', child: Text('curl command (single port)')),
             ],
             onChanged: (value) => setState(() => mode = value ?? 'all'),
           ),
@@ -2651,8 +2649,6 @@ class _CredentialDialogState extends State<CredentialDialog> {
             const Text('Choose an assigned port and configure an HTTPS public API origin.')
           else
             exportField(content, label: mode == 'command' ? 'curl command' : 'curl config', saveFile: mode != 'command'),
-          if (url != null && mode != 'all')
-            TextButton(onPressed: () => copy(url), child: const Text('Copy URL')),
           if (mode != 'command' && content.isNotEmpty) ...[
             const SizedBox(height: 12),
             exportField(
