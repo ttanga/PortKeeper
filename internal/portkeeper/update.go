@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"syscall"
 )
 
 const updateRoot = "/var/lib/portkeeper-update"
@@ -31,11 +32,27 @@ type updateStatus struct {
 	LastChecked string `json:"last_checked,omitempty"`
 }
 
+// A persisted phase is not proof of a running worker. Never unlock a live
+// transaction, and leave queued requests to the privileged worker.
+func reconcileUpdateStatus(root string, status *updateStatus) {
+	if _, err := os.Stat(filepath.Join(root, "requests", "request")); err == nil { status.Phase = "queued"; return }
+	if status.Phase != "checking" && status.Phase != "installing" && status.Phase != "recovering" && status.Phase != "queued" { return }
+	f, err := os.Open(filepath.Join(root, "status", "worker.lock"))
+	if err != nil { return }
+	defer f.Close()
+	if syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil { return }
+	defer syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+	// A request may have been submitted while acquiring the lock.
+	if _, err := os.Stat(filepath.Join(root, "requests", "request")); err == nil { status.Phase = "queued"; return }
+	status.Phase = "failed"
+	status.Message = "Previous updater operation was interrupted. Retry is available."
+}
+
 func readUpdateStatus(root string) (updateStatus, error) {
 	var status updateStatus
 	err := readPrivateJSON(filepath.Join(root, "status", "current.json"), &status)
 	if err == nil {
-		if _, err := os.Stat(filepath.Join(root, "requests", "request")); err == nil { status.Phase = "queued" }
+		reconcileUpdateStatus(root, &status)
 		status.Installed = BuildVersion
 	}
 	return status, err
@@ -63,6 +80,7 @@ func serveUpdate(w http.ResponseWriter, r *http.Request, action, root string) {
 		v2Error(w, http.StatusServiceUnavailable, "managed_updater_unavailable")
 		return
 	}
+	reconcileUpdateStatus(root, &status)
 	if r.Method == http.MethodGet {
 		switch action {
 		case "status":
@@ -119,7 +137,7 @@ func serveUpdate(w http.ResponseWriter, r *http.Request, action, root string) {
 		if _, err := x509.ParsePKIXPublicKey(block.Bytes); err != nil { v2Error(w, http.StatusBadRequest, "invalid_public_key"); return }
 		options.Key = base64.StdEncoding.EncodeToString(pem.EncodeToMemory(block))
 	}
-	if status.Phase == "checking" || status.Phase == "installing" || status.Phase == "recovering" {
+	if status.Phase == "queued" || status.Phase == "checking" || status.Phase == "installing" || status.Phase == "recovering" {
 		v2Error(w, http.StatusConflict, "update_in_progress")
 		return
 	}
