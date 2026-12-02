@@ -116,6 +116,13 @@ test "$effective" = "https://github.com/ttanga/PortKeeper/releases/tag/$tag"
 base="https://github.com/ttanga/PortKeeper/releases/download/$tag"
 progress "Downloading checksums.txt"
 download "$base/checksums.txt" --max-filesize 32768 -o checksums.txt
+if test __VERIFY_RELEASE__ = 1; then
+  progress "Verifying release signature"
+  printf '%s\n' __RELEASE_KEY__ > trusted.pem
+  openssl pkey -pubin -in trusted.pem -noout
+  download "$base/checksums.txt.sig" --max-filesize 8192 -o checksums.txt.sig
+  openssl dgst -sha256 -verify trusted.pem -signature checksums.txt.sig checksums.txt
+fi
 grep -Fxq "# version $tag" checksums.txt
 state=$(systemctl show portkeeper.service -p LoadState --value)
 if test "$state" = loaded && systemctl is-active --quiet portkeeper; then
@@ -134,7 +141,7 @@ progress "Downloading install.sh"
 download "$base/install.sh" --max-filesize 262144 -o install.sh
 printf '%s  install.sh\n' "$hash" | sha256sum -c --strict -
 install -d -o root -g root -m 0755 /etc/portkeeper
-PORTKEEPER_PREFETCHED=1 bash install.sh --admin-host __ADMIN_HOST__ --admin-port __ADMIN_PORT____OPEN_ADMIN_PORT__
+PORTKEEPER_VERIFY_RELEASE=__VERIFY_RELEASE__ PORTKEEPER_PREFETCHED=1 bash install.sh --admin-host __ADMIN_HOST__ --admin-port __ADMIN_PORT____OPEN_ADMIN_PORT__
 app=$(cat /etc/portkeeper/install-root)
 test -x "$app/portkeeper"
 test -r /var/lib/portkeeper/config/config.yaml
@@ -142,8 +149,10 @@ progress "PortKeeper binary and configuration are ready"
 ''';
 
 String shellWord(String value) => "'${value.replaceAll("'", "'\"'\"'")}'";
-String verifiedInstallCommandFor(Uri origin, {required bool openAdminPort, String releasePublicKey = ''}) =>
+String verifiedInstallCommandFor(Uri origin, {required bool openAdminPort, String releasePublicKey = '', bool verifyRelease = false}) =>
     verifiedInstallCommand
+        .replaceAll('__VERIFY_RELEASE__', verifyRelease ? '1' : '0')
+        .replaceAll('__RELEASE_KEY__', shellWord(verifyRelease ? normalizeReleasePublicKey(releasePublicKey) : ''))
         .replaceAll('__ADMIN_HOST__', shellWord(origin.host))
         .replaceAll('__ADMIN_PORT__', shellWord(origin.port.toString()))
         .replaceAll('__OPEN_ADMIN_PORT__', openAdminPort ? ' --open-admin-port' : '');
@@ -245,6 +254,7 @@ Future<ServerProfile> enroll({
   required String release,
   required String installerSHA256,
   String releasePublicKey = '',
+  bool verifyRelease = false,
   required void Function(String) progress,
 }) async {
   if (host.isEmpty ||
@@ -371,7 +381,7 @@ Future<ServerProfile> enroll({
     if (release.isNotEmpty) {
       progress('Installing or updating PortKeeper and configuring HTTPS');
       final installOutput = await command(
-        verifiedInstallCommandFor(origin, openAdminPort: openAdminPort, releasePublicKey: releasePublicKey),
+        verifiedInstallCommandFor(origin, openAdminPort: openAdminPort, releasePublicKey: releasePublicKey, verifyRelease: verifyRelease),
         'Installation or HTTPS setup failed.',
         timeout: const Duration(minutes: 15),
         onProgress: progress,
@@ -451,7 +461,8 @@ fi
       sshFingerprint: fingerprint,
       sshHost: host.toLowerCase(),
       sshPort: sshPort,
-      releasePublicKey: releasePublicKey.trim().isEmpty ? null : releasePublicKey,
+      verifyRelease: verifyRelease,
+      releasePublicKey: verifyRelease && releasePublicKey.trim().isNotEmpty ? releasePublicKey : null,
     );
     progress('Verifying HTTPS and the signed administration API');
     await PortKeeperApi(profile).call('GET', 'info');
