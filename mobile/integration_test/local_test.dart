@@ -112,18 +112,14 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: ProfileTile(profile: first, onRemove: () {}),
+          body: ProfileTile(profile: first),
         ),
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.byType(PopupMenuButton<String>));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Diagnostics'));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('Server ID ${first.serverID}'), findsOneWidget);
-    await tester.tap(find.text('Close'));
-    await tester.pumpAndSettle();
+    expect(find.text(first.label), findsOneWidget);
+    expect(find.textContaining(first.origin.toString()), findsOneWidget);
+    expect(find.byIcon(Icons.delete_outline), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
 
     ServerProfile modified({String? pin, String? serverID}) => ServerProfile(

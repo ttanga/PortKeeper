@@ -3228,12 +3228,12 @@ class MobileUpdateIcon extends StatelessWidget {
     children: [
       Icon(icon),
       if (available)
-        const Positioned(
+        Positioned(
           right: -5,
           top: -5,
           child: Semantics(
             label: 'Update available',
-            child: CircleAvatar(
+            child: const CircleAvatar(
               radius: 8,
               backgroundColor: Color(0xffd32f2f),
               child: Icon(Icons.arrow_upward, size: 12, color: Color(0xffffffff)),
@@ -3285,7 +3285,7 @@ class MobileUpdateCheck extends ChangeNotifier {
           final cached = await native.invokeMethod<String>('loadMobileAvailableVersion');
           if (!_disposed && cached != null && pattern.hasMatch(cached) && compare(cached, installed) > 0) {
             availableVersion = cached;
-            updateStatus = 'Update available: ' + cached;
+            updateStatus = 'Update available: $cached';
             notifyListeners();
           }
         } catch (_) { /* Discovery can proceed without cached data. */ }
@@ -3297,7 +3297,7 @@ class MobileUpdateCheck extends ChangeNotifier {
         request.headers.set('User-Agent', 'PortKeeper-Mobile');
         request.headers.set('Accept', 'application/vnd.github+json');
         final response = await request.close().timeout(const Duration(seconds: 15));
-        if (response.statusCode != 200) throw HttpException('GitHub HTTP ' + response.statusCode.toString());
+        if (response.statusCode != 200) throw HttpException('GitHub HTTP ${response.statusCode}');
         final releases = jsonDecode(await utf8.decoder.bind(response).join().timeout(const Duration(seconds: 30))) as List<dynamic>;
         for (final release in releases) {
           if (release is! Map || release['draft'] != false || release['prerelease'] != false) continue;
@@ -3306,7 +3306,7 @@ class MobileUpdateCheck extends ChangeNotifier {
           final candidate = tag.substring(8);
           if (!pattern.hasMatch(candidate)) continue;
           final assets = release['assets'];
-          if (assets is! List || !assets.any((a) => a is Map && a['name'] == 'portkeeper-android-' + candidate + '.apk') || !assets.any((a) => a is Map && a['name'] == 'mobile-checksums.txt')) continue;
+          if (assets is! List || !assets.any((a) => a is Map && a['name'] == 'portkeeper-android-$candidate.apk') || !assets.any((a) => a is Map && a['name'] == 'mobile-checksums.txt')) continue;
           if (latest == null || compare(candidate, latest) > 0) latest = candidate;
         }
         if (releases.length < 100) break;
@@ -3319,9 +3319,9 @@ class MobileUpdateCheck extends ChangeNotifier {
           await native.invokeMethod<bool>('saveMobileAvailableVersion', {'version': availableVersion});
         } catch (_) { /* Keep the current discovery result in memory. */ }
       }
-      if (!_disposed) updateStatus = found == null ? 'No mobile releases published' : compare(found, installed) > 0 ? 'Update available: ' + found : 'You are up to date';
+      if (!_disposed) updateStatus = found == null ? 'No mobile releases published' : compare(found, installed) > 0 ? 'Update available: $found' : 'You are up to date';
     } catch (e) {
-      if (!_disposed) updateStatus = 'Check failed: ' + displayError(e);
+      if (!_disposed) updateStatus = 'Check failed: ${displayError(e)}';
     } finally {
       client.close(force: true);
       checking = false;
@@ -3345,16 +3345,16 @@ class MobileUpdateCheck extends ChangeNotifier {
         installStatus = 'Allow installation from this app in Android settings, then tap Install again.';
         return;
       }
-      final base = 'https://github.com/ttanga/PortKeeper/releases/download/mobile-v' + target + '/';
-      final name = 'portkeeper-android-' + target + '.apk';
+      final base = 'https://github.com/ttanga/PortKeeper/releases/download/mobile-v$target/';
+      final name = 'portkeeper-android-$target.apk';
       Future<HttpClientResponse> get(String url) async {
         final request = await client.getUrl(Uri.parse(url)).timeout(const Duration(seconds: 20));
         request.headers.set('User-Agent', 'PortKeeper-Mobile');
         final response = await request.close().timeout(const Duration(seconds: 30));
-        if (response.statusCode != 200) throw HttpException('Download HTTP ' + response.statusCode.toString());
+        if (response.statusCode != 200) throw HttpException('Download HTTP ${response.statusCode}');
         return response;
       }
-      final checksums = await get(base + 'mobile-checksums.txt');
+      final checksums = await get('${base}mobile-checksums.txt');
       final checksumBytes = <int>[];
       await for (final List<int> chunk in checksums.timeout(const Duration(seconds: 30))) {
         checksumBytes.addAll(chunk);
@@ -3395,7 +3395,7 @@ class MobileUpdateCheck extends ChangeNotifier {
       if (!handedOff) throw StateError('Android installer unavailable');
       installStatus = 'Confirm installation in Android.';
     } catch (e) {
-      installStatus = 'Installation failed: ' + displayError(e);
+      installStatus = 'Installation failed: ${displayError(e)}';
     } finally {
       client.close(force: true);
       if (!handedOff && apk != null) {
@@ -3476,7 +3476,7 @@ class _AppSettingsState extends State<AppSettings> {
             FilledButton.icon(
               onPressed: updates.checking || updates.installing ? null : updates.installUpdate,
               icon: const Icon(Icons.download),
-              label: Text('Install ' + updates.availableVersion!),
+              label: Text('Install ${updates.availableVersion!}'),
             ),
           if (updates.installing) LinearProgressIndicator(value: updates.downloadProgress),
           if (updates.installStatus != null) Padding(padding: const EdgeInsets.all(12), child: Text(updates.installStatus!)),
