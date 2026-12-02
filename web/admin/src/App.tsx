@@ -50,7 +50,6 @@ function newGuid() {
 }
 
 function ChangePassword({ onChanged }: { onChanged: () => void }) {
-  const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [confirm, setConfirm] = useState("");
   const [busy, setBusy] = useState(false);
@@ -60,15 +59,14 @@ function ChangePassword({ onChanged }: { onChanged: () => void }) {
     if (next !== confirm) { setError(t("passwords_do_not_match")); return; }
     setBusy(true); setError("");
     try {
-      await api("/api/password", { method: "POST", body: JSON.stringify({ current_password: current, new_password: next }) });
-      setCurrent(""); setNext(""); setConfirm(""); onChanged();
+      await api("/api/password", { method: "POST", body: JSON.stringify({ new_password: next }) });
+      setNext(""); setConfirm(""); onChanged();
     } catch (e) { setError(String(e)); }
     finally { setBusy(false); }
   }
   return <section className="panel"><h2>{t("change_admin_password")}</h2>
     <p className="muted">{t("password_change_help")}</p>
     <form onSubmit={submit}><div className="form-grid">
-      <label>{t("current_password")}<input type="password" autoComplete="current-password" required value={current} onChange={e => setCurrent(e.target.value)} disabled={busy} /></label>
       <label>{t("new_password")}<input type="password" autoComplete="new-password" required minLength={12} maxLength={1024} value={next} onChange={e => setNext(e.target.value)} disabled={busy} /></label>
       <label>{t("confirm_new_password")}<input type="password" autoComplete="new-password" required value={confirm} onChange={e => setConfirm(e.target.value)} disabled={busy} /></label>
     </div>{error && <p role="alert" className="error">{error}</p>}<div className="footer-actions"><button disabled={busy}>{t("change_admin_password")}</button></div></form>

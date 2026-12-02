@@ -43,6 +43,7 @@ type adminController struct {
 	configPath string
 	service    *Server
 	mu         sync.Mutex
+	changePassword func(http.ResponseWriter, *http.Request)
 }
 
 type adminSessions struct {
@@ -251,14 +252,14 @@ func newAdminHandler(configPath string, service *Server, credentialsPath string)
 		http.SetCookie(w, &http.Cookie{Name: adminCookieName, Value: token, Path: "/", HttpOnly: true, Secure: r.TLS != nil, SameSite: http.SameSiteStrictMode, Expires: expires, MaxAge: int(sessionLifetime.Seconds())})
 		writeAdminJSON(w, http.StatusOK, map[string]bool{"authenticated": true})
 	})
-	mux.HandleFunc("/api/password", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost || r.TLS == nil || !validBrowserMutation(r) {
-			http.Error(w, "secure browser request required", http.StatusForbidden)
+	controller.changePassword = func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.TLS == nil {
+			http.Error(w, "secure request required", http.StatusForbidden)
 			return
 		}
 		passwordMu.Lock()
 		defer passwordMu.Unlock()
-		if !authenticated(r, creds.Username, secret, sessions) {
+		if r.URL.Path == "/api/password" && (!validBrowserMutation(r) || !authenticated(r, creds.Username, secret, sessions)) {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
@@ -274,15 +275,10 @@ func newAdminHandler(configPath string, service *Server, credentialsPath string)
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
 		var input struct {
-			Current string `json:"current_password"`
 			New string `json:"new_password"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&input); err != nil || len(input.New) < 12 || len(input.New) > 1024 {
 			http.Error(w, "new password must be 12 to 1024 bytes", http.StatusBadRequest)
-			return
-		}
-		if subtle.ConstantTimeCompare(derivePassword([]byte(input.Current), salt, passwordIterations), hash) != 1 {
-			http.Error(w, "incorrect current password", http.StatusForbidden)
 			return
 		}
 		newSalt := make([]byte, 16)
@@ -301,9 +297,9 @@ func newAdminHandler(configPath string, service *Server, credentialsPath string)
 		sessions.mu.Lock()
 		clear(sessions.entries)
 		sessions.mu.Unlock()
-		http.SetCookie(w, &http.Cookie{Name: adminCookieName, Value: "", Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteStrictMode, MaxAge: -1, Expires: time.Unix(1, 0)})
 		writeAdminJSON(w, http.StatusOK, map[string]bool{"changed": true})
-	})
+	}
+	mux.HandleFunc("/api/password", controller.changePassword)
 	mux.HandleFunc("/api/session", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)

@@ -1620,6 +1620,25 @@ class _ServerViewState extends State<ServerView> {
     });
   }
 
+  Future<void> administratorPassword() async {
+    await operation(() async {
+      final values = await ask(context, 'Administrator password', const [
+        Input('New password', secret: true),
+        Input('Confirm new password', secret: true),
+      ], message: 'Use at least 12 characters. All browser sessions will be signed out.');
+      if (values == null || !mounted) return;
+      if (values[0] != values[1] || values[0].length < 12) {
+        throw const FormatException('Passwords must match and contain at least 12 characters.');
+      }
+      await api.call('POST', 'password', body: {'new_password': values[0]});
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Administrator password changed')),
+        );
+      }
+    });
+  }
+
   Future<void> tlsCertificates() async {
     await operation(() async {
       final rotation = TLSRotation(api, widget.saveFavorites);
@@ -1813,6 +1832,8 @@ class _ServerViewState extends State<ServerView> {
             ]),
             adminGroup('SERVER', [
               adminItem(Icons.settings_outlined, 'Settings', 'Network, security and access defaults', settings),
+              if ((info['capabilities'] as List? ?? []).contains('admin_password'))
+                adminItem(Icons.password, 'Administrator password', 'Change browser administrator password', administratorPassword),
               adminItem(Icons.lock_outline, 'TLS certificates', widget.profile.pendingCertificate != null ? 'Pending confirmation · tap to retry' : 'Certificate and private key paths', tlsCertificates),
               if ((info['capabilities'] as List? ?? []).contains('updater'))
                 adminItem(Icons.system_update_alt, 'Server update',

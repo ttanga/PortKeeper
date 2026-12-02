@@ -45,6 +45,12 @@ func (c *adminController) v2Admin(w http.ResponseWriter, r *http.Request, actor 
 		return
 	}
 	switch {
+	case len(path) == 1 && path[0] == "password":
+		if c.changePassword == nil {
+			v2Error(w, http.StatusServiceUnavailable, "browser_admin_unavailable")
+			return
+		}
+		c.changePassword(w, r)
 	case path[0] == "clients":
 		c.mu.Lock()
 		defer c.mu.Unlock()
@@ -104,7 +110,7 @@ func (c *adminController) infoV2(w http.ResponseWriter) {
 	c.service.mu.Lock()
 	defer c.service.mu.Unlock()
 	registry, _ := readDevices(c.service.store.Path)
-	capabilities := []string{"ports", "automation", "legacy", "manual_grants", "devices", "audit", "settings", "firewall"}
+	capabilities := []string{"ports", "automation", "legacy", "manual_grants", "devices", "audit", "settings", "firewall", "admin_password"}
 	if c.service.store.Path == managedStatePath && updaterAvailable(updateRoot) {
 		capabilities = append(capabilities, "updater")
 	}
