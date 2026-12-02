@@ -291,7 +291,7 @@ if [[ "$verify_release" == 1 ]]; then
   request "$download/checksums.txt.sig" --max-filesize 8192 -o "$scratch/checksums.txt.sig"
   openssl dgst -sha256 -verify "$trust" -signature "$scratch/checksums.txt.sig" "$scratch/checksums.txt" >/dev/null
 fi
-# Check version and checksum; signature enforcement disabled.
+# Check version and checksum in both verification modes.
 grep -Fxq "# version $available" "$scratch/checksums.txt"
 hash=$(awk -v asset="$asset" '$2 == asset {print $1}' "$scratch/checksums.txt")
 [[ "$hash" =~ ^[0-9a-f]{64}$ ]]
