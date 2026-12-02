@@ -51,6 +51,21 @@ verify_arch() {
 }
 exec 9>/run/lock/portkeeper-install.lock
 flock -n 9 || exit 1
+# Public read-only lock: the API can distinguish a live worker from stale JSON.
+touch "$status/worker.lock"
+chmod 0644 "$status/worker.lock"
+exec 8<"$status/worker.lock"
+flock -x 8
+# Cover failures before the normal transaction trap is installed.
+early_failure() {
+  local rc=$?
+  if (( rc != 0 )); then
+    echo "PortKeeper updater exited before completing request (exit $rc)." >&2
+    write_status failed "${installed:-}" "${previous_available:-}" "Updater interrupted or failed (exit $rc)." '' || true
+  fi
+}
+trap early_failure EXIT
+trap 'exit 124' TERM INT
 
 # Publish policy before discovery throttling, including after upgrading an older worker.
 publish_policy
@@ -200,6 +215,11 @@ if [[ ! -e "$incoming" && ! -L "$incoming" ]]; then
     echo 'PortKeeper updater: local health socket unavailable; release check skipped.' >&2
     exit 1
   fi
+  # Recover stale status before the periodic discovery throttle.
+  if grep -Eq '"phase":"(checking|installing|recovering|queued)"' "$status/current.json"; then
+    available=$previous_available
+    updater_status failed 'Previous updater operation was interrupted. Retry is available.'
+  fi
   now=$(date +%s)
   last=0
   if [[ -f "$job/last-check" ]]; then read -r last < "$job/last-check" || last=0; fi
@@ -306,7 +326,7 @@ finish() {
       rollback || true
     elif [[ ! -f "$job/interrupted" ]]; then
       available=$previous_available
-      updater_status failed 'Release verification or preparation failed.'
+      updater_status failed "Release verification or preparation failed (exit $result)."
     fi
   fi
   if [[ -n "${scratch:-}" ]]; then rm -rf -- "$scratch"; fi
