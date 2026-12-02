@@ -50,6 +50,16 @@ Future<bool> confirm(
     ) ??
     false;
 
+Widget serverTitle(BuildContext context, String title, String server) => Column(
+  crossAxisAlignment: CrossAxisAlignment.start,
+  mainAxisSize: MainAxisSize.min,
+  children: [
+    Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
+    Text(server, maxLines: 1, overflow: TextOverflow.ellipsis,
+      style: Theme.of(context).textTheme.bodySmall),
+  ],
+);
+
 class Input {
   const Input(
     this.label, {
@@ -72,13 +82,15 @@ Future<List<String>?> ask(
   String title,
   List<Input> inputs, {
   String? message,
+  String? server,
 }) => Navigator.push<List<String>>(
   context,
-  MaterialPageRoute(builder: (_) => InputDialog(title, inputs, message)),
+  MaterialPageRoute(builder: (_) => InputDialog(title, inputs, message, server: server)),
 );
 
 class InputDialog extends StatefulWidget {
-  const InputDialog(this.title, this.inputs, this.message, {super.key});
+  const InputDialog(this.title, this.inputs, this.message, {this.server, super.key});
+  final String? server;
   final String title;
   final List<Input> inputs;
   final String? message;
@@ -124,7 +136,7 @@ class _InputDialogState extends State<InputDialog> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(widget.title)),
+    appBar: AppBar(title: widget.server == null ? Text(widget.title) : serverTitle(context, widget.title, widget.server!)),
     body: SafeArea(
       child: ListView(
         padding: const EdgeInsets.all(16),
@@ -1668,6 +1680,7 @@ class _ServerViewState extends State<ServerView> {
         context,
         'Import configuration',
         [const Input('Portable PortKeeper JSON', lines: 8, pickJson: true)],
+        server: api.profile.label,
         message: 'Import replaces saved ports and settings. Existing matching Legacy aliases keep their GUIDs. Credentials and host-level listener settings stay separate.',
       );
       if (input == null || !mounted) return;
@@ -1708,7 +1721,7 @@ class _ServerViewState extends State<ServerView> {
         final approved = await showDialog<bool>(
           context: context,
           builder: (context) => StatefulBuilder(builder: (context, change) => AlertDialog(
-            title: const Text('Release signature verification'),
+            title: serverTitle(context, 'Release signature verification', api.profile.label),
             content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
               SwitchListTile(title: const Text('Verify update signatures'), value: verify, onChanged: (v) => change(() => verify = v)),
               SelectableText('Current fingerprint: ${policy['fingerprint'] ?? '—'}'),
@@ -1738,7 +1751,7 @@ class _ServerViewState extends State<ServerView> {
       final values = await ask(context, 'Administrator password', const [
         Input('New password', secret: true),
         Input('Confirm new password', secret: true),
-      ], message: 'Use at least 12 characters. All browser sessions will be signed out.');
+      ], server: api.profile.label, message: 'Use at least 12 characters. All browser sessions will be signed out.');
       if (values == null || !mounted) return;
       if (values[0] != values[1] || values[0].length < 12) {
         throw const FormatException('Passwords must match and contain at least 12 characters.');
@@ -1770,7 +1783,7 @@ class _ServerViewState extends State<ServerView> {
       final values = await ask(context, 'TLS certificates', [
         Input('Certificate file', value: admin['tls_cert_file'] as String? ?? ''),
         Input('Private key file', value: admin['tls_key_file'] as String? ?? ''),
-      ], message: 'Absolute paths on the server. Use separate files from the current certificate and key so rollback remains possible.');
+      ], server: api.profile.label, message: 'Absolute paths on the server. Use separate files from the current certificate and key so rollback remains possible.');
       if (values == null || !mounted) return;
       final cert = values[0].trim();
       final key = values[1].trim();
@@ -1839,6 +1852,7 @@ class _ServerViewState extends State<ServerView> {
             helper: 'Comma-separated interface names, for example eth0, ens3. Enter on one line. Empty applies the default interface policy.',
           ),
         ],
+        server: api.profile.label,
         message:
             'API listener ${config['listen_addr']}\n'
             'Admin listener ${admin['listen_addr']} · Direct HTTPS ${admin['https'] == true ? 'enabled' : 'disabled'}\n'
@@ -2374,7 +2388,7 @@ class _RegistryPageState extends State<RegistryPage> {
       context,
       MaterialPageRoute(builder: (context) => StatefulBuilder(
         builder: (context, update) => Scaffold(
-          appBar: AppBar(title: Text(editingPort ? 'Edit clients' : client == null ? 'Add client' : 'Edit client')),
+          appBar: AppBar(title: serverTitle(context, editingPort ? 'Edit clients' : client == null ? 'Add client' : 'Edit client', widget.api.profile.label)),
           body: SafeArea(child: ListView(
             padding: const EdgeInsets.all(16),
             children: [
@@ -2424,7 +2438,7 @@ class _RegistryPageState extends State<RegistryPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Automation clients')),
+    appBar: AppBar(title: serverTitle(context, 'Automation clients', widget.api.profile.label)),
     body: SafeArea(
       child: RefreshIndicator(
         onRefresh: () async { if (!busy) await load(); },
@@ -2689,7 +2703,7 @@ class _ManagementPageState extends State<ManagementPage> {
   Future<void> renameDevice(Json device) async {
     final values = await ask(context, 'Rename device', [
       Input('Device name', value: device['name'] as String),
-    ]);
+    ], server: widget.api.profile.label);
     if (values == null || !mounted) return;
     final name = values.first.trim();
     if (name.isEmpty || name.runes.length > 80) {
@@ -2808,12 +2822,12 @@ class _ManagementPageState extends State<ManagementPage> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      title: Text(
+      title: serverTitle(context,
         {
           'update': 'Server update',
           'devices': 'Administrator devices',
           'audit': 'Grant audit',
-        }[widget.section]!,
+        }[widget.section]!, widget.api.profile.label,
       ),
     ),
     body: SafeArea(
@@ -2828,7 +2842,7 @@ class _ManagementPageState extends State<ManagementPage> {
             ),
           if (widget.section == 'update' && data['history_error'] != null)
             Text('Update history unavailable: ${data['history_error']}'),
-          OutlinedButton(
+          if (widget.section != 'update') OutlinedButton(
             onPressed: busy ? null : () => load(),
             child: const Text('Refresh'),
           ),
@@ -2885,9 +2899,9 @@ class _ManagementPageState extends State<ManagementPage> {
               Text('Last checked: ${formatMobileDate(data['last_checked'])}'),
             if (data['phase'] == 'failed' || data['phase'] == 'rolled_back')
               Text(data['message'] as String? ?? 'Update failed', style: TextStyle(color: Theme.of(context).colorScheme.error)),
-            if (staleCheck) const Text('The server check has exceeded its time limit. Retry or refresh the status.'),
+            if (staleCheck) const Text('The server check has exceeded its time limit. Retry the check.'),
             OutlinedButton(
-              onPressed: busy || updateBusy || data.isEmpty ? null : () => update(false),
+              onPressed: busy || updateBusy ? null : () => update(false),
               child: (updating && !installingUpdate) || (!updating && updateBusy && {'queued', 'checking'}.contains(data['phase']))
                   ? const Row(mainAxisSize: MainAxisSize.min, children: [SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)), SizedBox(width: 8), Text('Checking for updates…')])
                   : const Text('Check for update'),
