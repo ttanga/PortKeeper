@@ -21,7 +21,7 @@ class PortKeeperApp extends StatefulWidget {
 
 class _PortKeeperAppState extends State<PortKeeperApp> with WidgetsBindingObserver {
   final mobileUpdates = MobileUpdateCheck();
-  final dark = ValueNotifier<bool>(false);
+  final dark = ValueNotifier<bool>(true);
   @override
   void initState() {
     super.initState();
@@ -32,8 +32,8 @@ class _PortKeeperAppState extends State<PortKeeperApp> with WidgetsBindingObserv
   Future<void> loadTheme() async {
     try {
       final value = await native.invokeMethod<bool>('loadDarkTheme');
-      if (mounted) dark.value = value ?? false;
-    } catch (_) { /* Default to light theme. */ }
+      if (mounted) dark.value = value ?? true;
+    } catch (_) { /* Default to dark theme. */ }
   }
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
