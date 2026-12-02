@@ -8,6 +8,17 @@ job=$root/work
 state=/var/lib/portkeeper
 health=/run/portkeeper/health.sock
 base=https://github.com/ttanga/PortKeeper/releases
+publish_policy() {
+  local value=0 fingerprint='' tmp
+  if [[ -f /etc/portkeeper/verify-release ]]; then value=$(cat /etc/portkeeper/verify-release); fi
+  if [[ -f /etc/portkeeper/release-trust.pem ]]; then
+    fingerprint=$(openssl pkey -pubin -in /etc/portkeeper/release-trust.pem -outform DER 2>/dev/null | sha256sum | cut -d' ' -f1) || fingerprint=''
+  fi
+  tmp=$(mktemp "$status/.policy.XXXXXXXX")
+  printf '{"verify_signature":%s,"fingerprint":"%s"}\n' "$([[ "$value" == 1 ]] && echo true || echo false)" "$fingerprint" > "$tmp"
+  chmod 0644 "$tmp"
+  mv -fT "$tmp" "$status/release-policy.json"
+}
 # Shared writer. The installer already holds the installation lock.
 write_status() {
   local binary
@@ -17,11 +28,13 @@ write_status() {
 }
 if [[ "${1:-}" == --record-install ]]; then
   [[ $# == 2 && "$2" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 2
+  publish_policy
   write_status succeeded "$2" "$2" 'The installer completed and passed local health checks.' ''
   exit
 fi
 if [[ "${1:-}" == --initialize-status ]]; then
   [[ $# == 2 && "$2" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 2
+  publish_policy
   [[ -e "$status/current.json" ]] || write_status idle "$2" '' '' ''
   exit
 fi
@@ -195,7 +208,7 @@ else
 # see either one queued request or an active operation.
 updater_status checking 'Fetching and verifying the stable release manifest.'
 mv -fT -- "$incoming" "$job/request"
-if [[ -L "$job/request" || ! -f "$job/request" ]] || [[ $(stat -c '%s' "$job/request") -gt 128 ]]; then
+if [[ -L "$job/request" || ! -f "$job/request" ]] || [[ $(stat -c '%s' "$job/request") -gt 24000 ]]; then
   updater_status failed 'Malformed update request.'
   exit 1
 fi
@@ -245,6 +258,38 @@ if [[ "$intent" == restart ]]; then
   updater_status failed 'PortKeeper restart failed local health verification.'
   exit 1
 fi
+if [[ "$intent" =~ ^policy\ (true|false)\ ([A-Za-z0-9+/=]*)$ ]]; then
+  enabled=${BASH_REMATCH[1]}
+  encoded=${BASH_REMATCH[2]}
+  available=$previous_available
+  keytmp=$(mktemp "$job/key.XXXXXXXX")
+  trap 'rm -f "$keytmp"' EXIT
+  if [[ -n "$encoded" ]]; then
+    if ! printf '%s' "$encoded" | base64 -d > "$keytmp" || ! openssl pkey -pubin -in "$keytmp" -noout; then
+      updater_status failed 'Invalid release public key.'
+      exit 1
+    fi
+  elif [[ "$enabled" == true ]] && ! openssl pkey -pubin -in /etc/portkeeper/release-trust.pem -noout; then
+    updater_status failed 'A valid release public key is required.'
+    exit 1
+  fi
+  if [[ -n "$encoded" ]]; then
+    install -m 0644 "$keytmp" /etc/portkeeper/.release-trust.new
+    mv -fT /etc/portkeeper/.release-trust.new /etc/portkeeper/release-trust.pem
+  fi
+  printf '%s\n' "$([[ "$enabled" == true ]] && echo 1 || echo 0)" > /etc/portkeeper/.verify-release.new
+  chmod 0600 /etc/portkeeper/.verify-release.new
+  mv -fT /etc/portkeeper/.verify-release.new /etc/portkeeper/verify-release
+  publish_policy
+  echo "PortKeeper release policy changed: $enabled"
+  updater_status current 'Release verification policy saved.'
+  exit 0
+fi
+override=
+if [[ "$intent" =~ ^start\ (v[0-9]+\.[0-9]+\.[0-9]+)\ (true|false)$ ]]; then
+  override=${BASH_REMATCH[2]}
+  intent="start ${BASH_REMATCH[1]}"
+fi
 if [[ $intent != check && ! $intent =~ ^start\ v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   updater_status failed 'Malformed update request.'
   exit 1
@@ -272,7 +317,9 @@ if [[ -e "$policy" || -L "$policy" ]]; then
   verify_release=$(cat "$policy")
   [[ "$verify_release" == 0 || "$verify_release" == 1 ]]
 fi
-if [[ "$verify_release" == 1 ]]; then
+if [[ "$override" == true ]]; then verify_release=1; elif [[ "$override" == false ]]; then verify_release=0; fi
+publish_policy
+if [[ "$intent" != check && "$verify_release" == 1 ]]; then
   [[ -f "$trust" && ! -L "$trust" && $(stat -c %u "$trust") == 0 ]]
   (( (8#$(stat -c %a "$trust") & 022) == 0 ))
 fi
@@ -287,7 +334,7 @@ if [[ ! $available =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
 fi
 download=$base/download/$available
 request "$download/checksums.txt" --max-filesize 32768 -o "$scratch/checksums.txt"
-if [[ "$verify_release" == 1 ]]; then
+if [[ "$intent" != check && "$verify_release" == 1 ]]; then
   request "$download/checksums.txt.sig" --max-filesize 8192 -o "$scratch/checksums.txt.sig"
   openssl dgst -sha256 -verify "$trust" -signature "$scratch/checksums.txt.sig" "$scratch/checksums.txt" >/dev/null
 fi
@@ -311,7 +358,7 @@ if [[ "$available" == "$installed" || "$(printf '%s\n' "$installed" "$available"
   exit
 fi
 if [[ "$intent" == check ]]; then
-  updater_status available 'A newer stable release has a valid signed manifest.'
+  updater_status available 'A newer stable release is available. Signature verification occurs during installation.'
   exit
 fi
 [[ "$intent" == "start $available" ]]
