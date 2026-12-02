@@ -2473,6 +2473,7 @@ class _ManagementPageState extends State<ManagementPage> {
   String? error;
   bool busy = true;
   bool updating = false;
+  bool installingUpdate = false;
   Timer? statusTimer;
   bool polling = false;
   bool get updateBusy => {'queued', 'checking', 'installing', 'recovering'}.contains(data['phase']);
@@ -2610,6 +2611,7 @@ class _ManagementPageState extends State<ManagementPage> {
     setState(() {
       busy = true;
       updating = true;
+      installingUpdate = apply;
       error = null;
     });
     try {
@@ -2646,6 +2648,7 @@ class _ManagementPageState extends State<ManagementPage> {
       if (mounted) {
         setState(() {
           updating = false;
+          installingUpdate = false;
           busy = false;
         });
       }
@@ -2734,15 +2737,17 @@ class _ManagementPageState extends State<ManagementPage> {
               Text(data['message'] as String? ?? 'Update failed', style: TextStyle(color: Theme.of(context).colorScheme.error)),
             OutlinedButton(
               onPressed: busy || updateBusy || data.isEmpty ? null : () => update(false),
-              child: {'queued', 'checking'}.contains(data['phase']) || updating && !{'installing', 'recovering'}.contains(data['phase'])
+              child: (updating && !installingUpdate) || (!updating && {'queued', 'checking'}.contains(data['phase']))
                   ? const Row(mainAxisSize: MainAxisSize.min, children: [SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)), SizedBox(width: 8), Text('Checking for updates…')])
                   : const Text('Check for update'),
             ),
             FilledButton(
-              onPressed: busy || data['phase'] != 'available'
+              onPressed: busy || updateBusy || data['phase'] != 'available'
                   ? null
                   : () => update(true),
-              child: const Text('Install update'),
+              child: (updating && installingUpdate) || {'installing', 'recovering'}.contains(data['phase'])
+                  ? Row(mainAxisSize: MainAxisSize.min, children: [const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)), const SizedBox(width: 8), Text(data['phase'] == 'recovering' ? 'Restoring previous version…' : 'Installing update…')])
+                  : const Text('Install update'),
             ),
             const Text('Installed updates (last 10)'),
             for (final entry in objects(data, 'history').reversed.where((e) => e['phase'] == 'succeeded').take(10))
