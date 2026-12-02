@@ -1414,8 +1414,8 @@ class _ProfileTileState extends State<ProfileTile> {
           child: Icon(Icons.circle, size: 12, color: denied ? Colors.amber
               : failure != null ? Colors.red : info != null ? Colors.green : Colors.grey),
         ),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 4),
-        horizontalTitleGap: 8,
+        contentPadding: const EdgeInsets.only(left: 12, right: 4),
+        horizontalTitleGap: 14,
         minLeadingWidth: 12,
         trailing: available == null && !(denied && widget.onReenroll != null) ? null : Row(mainAxisSize: MainAxisSize.min, children: [
           if (available != null)
