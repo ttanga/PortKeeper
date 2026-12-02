@@ -540,14 +540,6 @@ class _EnrollmentDialogState extends State<EnrollmentDialog> {
             label: const Text('Reset to SSH host + default port (8083)'),
           ),
         ),
-        ExpansionTile(
-          title: const Text('Advanced settings'),
-          initiallyExpanded: fields[11].text.isNotEmpty,
-          children: [
-            keyInput(publicKey: true),
-            const Text('Leave empty to use the built-in trusted release key. Existing VPS trust is never silently replaced.'),
-          ],
-        ),
         const SizedBox(height: 12),
           ],
         )),
@@ -936,12 +928,6 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         );
       }
       final customKey = values[11].trim();
-      if (customKey.isNotEmpty) {
-        final digest = releaseKeyFingerprint(customKey);
-        final accepted = await confirm(context, 'Verify release signing key',
-          'SHA-256: $digest\n\nCompare with your trusted public key before continuing.');
-        if (!accepted || !mounted) return false;
-      }
       final host = values[2].trim();
       final sshPort = int.tryParse(values[3]) ?? 0;
       final fingerprint = await discoverSSHHostKey(
