@@ -61,6 +61,7 @@ class MainActivity : FlutterActivity() {
                         }
                         "loadMobileAvailableVersion" -> result.success(settings.getString("mobileAvailableVersion", null))
                         "saveMobileAvailableVersion" -> result.success(settings.edit().putString("mobileAvailableVersion", call.argument<String>("version")).commit())
+                        "mobileAbis" -> result.success(android.os.Build.SUPPORTED_ABIS.toList())
                         "appVersion" -> result.success(packageManager.getPackageInfo(packageName, 0).versionName)
                         "loadDarkTheme" -> result.success(settings.getBoolean("darkTheme", true))
                         "saveDarkTheme" -> result.success(settings.edit().putBoolean("darkTheme", call.argument<Boolean>("enabled")!!).commit())

@@ -3312,6 +3312,17 @@ class MobileUpdateCheck extends ChangeNotifier {
   void dispose() { _disposed = true; super.dispose(); }
   String? updateStatus;
   bool _cacheLoaded = false;
+  String? _availableAsset;
+
+  Future<List<String>> _assetNames(String version) async {
+    final abis = await native.invokeListMethod<String>('mobileAbis') ?? <String>[];
+    const suffixes = {'arm64-v8a': 'arm64', 'armeabi-v7a': 'armv7', 'x86_64': 'x86_64'};
+    return [
+      for (final abi in abis)
+        if (suffixes.containsKey(abi)) 'portkeeper-android-$version-${suffixes[abi]}.apk',
+      'portkeeper-android-$version.apk',
+    ];
+  }
 
   Future<void> checkUpdates() async {
     if (_disposed || checking || installing) return;
@@ -3347,6 +3358,7 @@ class MobileUpdateCheck extends ChangeNotifier {
         } catch (_) { /* Discovery can proceed without cached data. */ }
       }
       String? latest;
+      String? latestAsset;
       for (var page = 1; ; page++) {
         final uri = Uri.https('api.github.com', '/repos/ttanga/PortKeeper/releases', {'per_page': '100', 'page': page.toString()});
         final request = await client.getUrl(uri).timeout(const Duration(seconds: 15));
@@ -3362,8 +3374,14 @@ class MobileUpdateCheck extends ChangeNotifier {
           final candidate = tag.substring(8);
           if (!pattern.hasMatch(candidate)) continue;
           final assets = release['assets'];
-          if (assets is! List || !assets.any((a) => a is Map && a['name'] == 'portkeeper-android-$candidate.apk') || !assets.any((a) => a is Map && a['name'] == 'mobile-checksums.txt')) continue;
-          if (latest == null || compare(candidate, latest) > 0) latest = candidate;
+          if (assets is! List || !assets.any((a) => a is Map && a['name'] == 'mobile-checksums.txt')) continue;
+          final names = await _assetNames(candidate);
+          final compatible = names.where((name) => assets.any((a) => a is Map && a['name'] == name));
+          if (compatible.isEmpty) continue;
+          if (latest == null || compare(candidate, latest) > 0) {
+            latest = candidate;
+            latestAsset = compatible.first;
+          }
         }
         if (releases.length < 100) break;
         if (page >= 100) throw StateError('Too many release pages');
@@ -3371,6 +3389,7 @@ class MobileUpdateCheck extends ChangeNotifier {
       final found = latest;
       if (!_disposed) {
         availableVersion = found != null && compare(found, installed) > 0 ? found : null;
+        _availableAsset = availableVersion == null ? null : latestAsset;
         try {
           await native.invokeMethod<bool>('saveMobileAvailableVersion', {'version': availableVersion});
         } catch (_) { /* Keep the current discovery result in memory. */ }
@@ -3386,8 +3405,11 @@ class MobileUpdateCheck extends ChangeNotifier {
   }
 
   Future<void> installUpdate() async {
+    if (_disposed || checking || installing) return;
+    if (_availableAsset == null) await checkUpdates();
     final target = availableVersion;
-    if (_disposed || checking || installing || target == null) return;
+    final name = _availableAsset;
+    if (_disposed || checking || installing || target == null || name == null) return;
     installing = true;
     installStatus = 'Downloading update…';
     downloadProgress = null;
@@ -3402,7 +3424,6 @@ class MobileUpdateCheck extends ChangeNotifier {
         return;
       }
       final base = 'https://github.com/ttanga/PortKeeper/releases/download/mobile-v$target/';
-      final name = 'portkeeper-android-$target.apk';
       Future<HttpClientResponse> get(String url) async {
         final request = await client.getUrl(Uri.parse(url)).timeout(const Duration(seconds: 20));
         request.headers.set('User-Agent', 'PortKeeper-Mobile');

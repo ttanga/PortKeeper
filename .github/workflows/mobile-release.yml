@@ -8,6 +8,15 @@ on:
         description: 'Mobile version (e.g. 1.0.0 or v1.0.0)'
         required: true
         type: string
+      architecture:
+        description: 'Android CPU architecture'
+        type: choice
+        default: arm64
+        options:
+          - arm64
+          - armv7
+          - x86_64
+          - all
 permissions:
   contents: write
 jobs:
@@ -42,6 +51,7 @@ jobs:
       - name: Build signed release APK
         working-directory: mobile
         env:
+          ARCHITECTURE: ${{ inputs.architecture || 'arm64' }}
           KEYSTORE_BASE64: ${{ secrets.PORTKEEPER_ANDROID_KEYSTORE_BASE64 }}
           PORTKEEPER_ANDROID_STORE_PASSWORD: ${{ secrets.PORTKEEPER_ANDROID_STORE_PASSWORD }}
           PORTKEEPER_ANDROID_KEY_ALIAS: ${{ secrets.PORTKEEPER_ANDROID_KEY_ALIAS }}
@@ -56,9 +66,21 @@ jobs:
           umask 077
           trap 'rm -f "$PORTKEEPER_ANDROID_KEYSTORE"' EXIT
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$PORTKEEPER_ANDROID_KEYSTORE"
-          flutter build apk --release --build-name "$VERSION" --build-number "$GITHUB_RUN_NUMBER"
+          case "$ARCHITECTURE" in
+            arm64) target=android-arm64 ;;
+            armv7) target=android-arm ;;
+            x86_64) target=android-x64 ;;
+            all) target=android-arm,android-arm64,android-x64 ;;
+            *) exit 1 ;;
+          esac
+          flutter build apk --release --target-platform "$target" --build-name "$VERSION" --build-number "$GITHUB_RUN_NUMBER"
           mkdir -p ../mobile-dist
-          cp build/app/outputs/flutter-apk/app-release.apk "../mobile-dist/portkeeper-android-$VERSION.apk"
+          if [[ "$ARCHITECTURE" == all ]]; then
+            name="portkeeper-android-$VERSION.apk"
+          else
+            name="portkeeper-android-$VERSION-$ARCHITECTURE.apk"
+          fi
+          cp build/app/outputs/flutter-apk/app-release.apk "../mobile-dist/$name"
           cd ../mobile-dist
           sha256sum *.apk > mobile-checksums.txt
       - uses: actions/upload-artifact@v4
