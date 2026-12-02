@@ -3180,18 +3180,6 @@ class AppSettings extends StatelessWidget {
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Settings')),
     body: ListView(children: [
-      FutureBuilder<String?>(
-        future: native.invokeMethod<String>('appVersion'),
-        builder: (context, snapshot) => ListTile(
-          leading: const Icon(Icons.info_outline),
-          title: const Text('App version'),
-          subtitle: Text(snapshot.hasError
-              ? 'Unavailable'
-              : snapshot.connectionState == ConnectionState.done
-                  ? snapshot.data ?? 'Unavailable'
-                  : 'Loading…'),
-        ),
-      ),
       if (dark != null)
         ValueListenableBuilder<bool>(
           valueListenable: dark!,
@@ -3209,6 +3197,19 @@ class AppSettings extends StatelessWidget {
             },
           ),
         ),
+      const Divider(),
+      FutureBuilder<String?>(
+        future: native.invokeMethod<String>('appVersion'),
+        builder: (context, snapshot) => ListTile(
+          leading: const Icon(Icons.info_outline),
+          title: const Text('App version'),
+          subtitle: Text(snapshot.hasError
+              ? 'Unavailable'
+              : snapshot.connectionState == ConnectionState.done
+                  ? snapshot.data ?? 'Unavailable'
+                  : 'Loading…'),
+        ),
+      ),
     ]),
   );
 }
