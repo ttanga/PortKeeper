@@ -2774,7 +2774,7 @@ class _ManagementPageState extends State<ManagementPage> {
           title: const Text('Install update?'),
           content: Column(mainAxisSize: MainAxisSize.min, children: [
             CheckboxListTile(title: const Text('Verify release signature'), value: selected, onChanged: (v) => change(() => selected = v ?? false)),
-            Text(selected ? 'The service will restart.' : 'Signature verification is disabled for this update only. HTTPS and SHA-256 remain enabled.'),
+            if (!selected) const Text('Signature verification is disabled for this update only. HTTPS and SHA-256 remain enabled.'),
           ]),
           actions: [TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')), FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Install'))],
         )));
@@ -2785,7 +2785,7 @@ class _ManagementPageState extends State<ManagementPage> {
             ((e.status == 404 && e.code == 'unknown_endpoint') ||
              (e.status == 503 && e.code == 'release_policy_unavailable'))) {
           if (!mounted) return;
-          final accepted = await confirm(context, 'Update with server policy?', 'Release policy information is unavailable. Continue using the existing server verification policy without changing it? The service may restart.');
+          final accepted = await confirm(context, 'Update with server policy?', 'Release policy information is unavailable. Continue using the existing server verification policy without changing it?');
           if (!accepted || !mounted) return;
         } else {
           if (mounted) setState(() => error = displayError(e));
