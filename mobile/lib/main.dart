@@ -1698,6 +1698,41 @@ class _ServerViewState extends State<ServerView> {
     });
   }
 
+  Future<void> releasePolicy() async {
+    await operation(() async {
+      final policy = await api.call('GET', 'update/policy');
+      if (!mounted) return;
+      var verify = policy['verify_signature'] == true;
+      final key = TextEditingController();
+      try {
+        final approved = await showDialog<bool>(
+          context: context,
+          builder: (context) => StatefulBuilder(builder: (context, change) => AlertDialog(
+            title: const Text('Release signature verification'),
+            content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+              SwitchListTile(title: const Text('Verify update signatures'), value: verify, onChanged: (v) => change(() => verify = v)),
+              SelectableText('Current fingerprint: ${policy['fingerprint'] ?? '—'}'),
+              TextField(controller: key, maxLines: 4, decoration: InputDecoration(labelText: 'New public key (optional)', suffixIcon: IconButton(icon: const Icon(Icons.folder_open), onPressed: () async {
+                final file = await openFile();
+                if (file != null && await file.length() <= 16384) {
+                  key.text = await file.readAsString();
+                }
+              }))),
+            ])),
+            actions: [TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')), FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Save'))],
+          )),
+        );
+        if (approved != true || !mounted) return;
+        final pem = key.text.trim().isEmpty ? '' : normalizeReleasePublicKey(key.text);
+        if (!await confirm(context, 'Confirm release policy', '${verify ? 'Signature verification enabled' : 'Signature verification disabled'}.${pem.isEmpty ? '' : '\nNew key SHA-256: ${releaseKeyFingerprint(pem)}'}')) return;
+        await api.call('POST', 'update/policy', body: {'verify_signature': verify, if (pem.isNotEmpty) 'public_key': pem});
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Policy change queued on server')));
+      } finally {
+        key.dispose();
+      }
+    });
+  }
+
   Future<void> administratorPassword() async {
     await operation(() async {
       final values = await ask(context, 'Administrator password', const [
@@ -1921,6 +1956,8 @@ class _ServerViewState extends State<ServerView> {
               adminItem(Icons.settings_outlined, 'Settings', 'Network, security and access defaults', settings),
               if ((info['capabilities'] as List? ?? []).contains('admin_password'))
                 adminItem(Icons.password, 'Administrator password', 'Change browser administrator password', administratorPassword),
+              if ((info['capabilities'] as List? ?? []).contains('updater'))
+                adminItem(Icons.verified_user_outlined, 'Release signature verification', 'Default update verification and public key', releasePolicy),
               adminItem(Icons.lock_outline, 'TLS certificates', widget.profile.pendingCertificate != null ? 'Pending confirmation · tap to retry' : 'Certificate and private key paths', tlsCertificates),
               if ((info['capabilities'] as List? ?? []).contains('updater'))
                 adminItem(Icons.system_update_alt, 'Server update',
@@ -2686,13 +2723,26 @@ class _ManagementPageState extends State<ManagementPage> {
   }
 
   Future<void> update(bool apply) async {
-    if (apply &&
-        !await confirm(
-          context,
-          'Apply verified update?',
-          'The service may be unavailable while restarting. The updater attempts rollback if health verification fails.',
-        )) {
-      return;
+    bool? verify;
+    if (apply) {
+      try {
+        final policy = await widget.api.call('GET', 'update/policy');
+        if (!mounted) return;
+        var selected = policy['verify_signature'] == true;
+        final accepted = await showDialog<bool>(context: context, builder: (context) => StatefulBuilder(builder: (context, change) => AlertDialog(
+          title: const Text('Install update?'),
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            CheckboxListTile(title: const Text('Verify release signature'), value: selected, onChanged: (v) => change(() => selected = v ?? false)),
+            Text(selected ? 'The service will restart.' : 'Signature verification is disabled for this update only. HTTPS and SHA-256 remain enabled.'),
+          ]),
+          actions: [TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')), FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Install'))],
+        )));
+        if (accepted != true || !mounted) return;
+        verify = selected;
+      } catch (e) {
+        if (mounted) setState(() => error = displayError(e));
+        return;
+      }
     }
     if (!mounted) return;
     setState(() {
@@ -2703,7 +2753,7 @@ class _ManagementPageState extends State<ManagementPage> {
     });
     try {
       try {
-        await widget.api.call('POST', apply ? 'update/start' : 'update/check');
+        await widget.api.call('POST', apply ? 'update/start' : 'update/check', body: apply ? {'verify_signature': verify} : null);
       } catch (e) {
         if (!apply ||
             (e is! SocketException &&
@@ -2829,7 +2879,7 @@ class _ManagementPageState extends State<ManagementPage> {
                   : const Text('Check for update'),
             ),
             FilledButton(
-              onPressed: busy || updateBusy || data['phase'] != 'available'
+              onPressed: busy || updateBusy || !{'available', 'failed'}.contains(data['phase'])
                   ? null
                   : () => update(true),
               child: (updating && installingUpdate) || {'installing', 'recovering'}.contains(data['phase'])
