@@ -59,6 +59,7 @@ class ServerProfile {
     this.sshHost,
     this.sshPort,
     this.releasePublicKey,
+    this.verifyRelease = false,
     this.favorites = const {},
   });
 
@@ -75,6 +76,7 @@ class ServerProfile {
     sshHost: data['ssh_host'] as String?,
     sshPort: data['ssh_port'] as int?,
     releasePublicKey: data['release_public_key'] as String?,
+    verifyRelease: data['verify_release'] == true,
     favorites: (data['favorites'] as List).cast<String>().toSet(),
   );
 
@@ -90,6 +92,7 @@ class ServerProfile {
   final String? sshHost;
   final int? sshPort;
   final String? releasePublicKey;
+  final bool verifyRelease;
   Set<String> favorites;
 
   Json toJson() => {
@@ -105,6 +108,7 @@ class ServerProfile {
     'ssh_host': sshHost,
     'ssh_port': sshPort,
     'release_public_key': releasePublicKey,
+    'verify_release': verifyRelease,
     'favorites': favorites.toList(),
   };
 }
