@@ -2522,7 +2522,7 @@ class CredentialDialog extends StatefulWidget {
 
 class _CredentialDialogState extends State<CredentialDialog> {
   String? port;
-  String mode = 'credentials';
+  String mode = 'all';
   String? failure;
 
   Future<void> share(String config) async {
@@ -2576,12 +2576,12 @@ class _CredentialDialogState extends State<CredentialDialog> {
             isExpanded: true,
             value: mode,
             items: const [
-              DropdownMenuItem(value: 'credentials', child: Text('Credentials only')),
               DropdownMenuItem(value: 'all', child: Text('All allowed ports')),
+              DropdownMenuItem(value: 'credentials', child: Text('Credentials only')),
               DropdownMenuItem(value: 'port', child: Text('Single port')),
               DropdownMenuItem(value: 'command', child: Text('curl command')),
             ],
-            onChanged: (value) => setState(() => mode = value ?? 'credentials'),
+            onChanged: (value) => setState(() => mode = value ?? 'all'),
           ),
           if (mode != 'all')
             DropdownButton<String>(
