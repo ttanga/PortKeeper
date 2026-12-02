@@ -332,13 +332,15 @@ class _EnrollmentDialogState extends State<EnrollmentDialog> {
         }
       });
     } catch (_) {
-      if (mounted) setState(() {
-        if (publicKey) {
-          publicKeyError = 'Could not read a valid PEM public key file.';
-        } else {
-          keyFileError = 'Could not read a valid private key file (maximum 64 KiB).';
-        }
-      });
+      if (mounted) {
+        setState(() {
+          if (publicKey) {
+            publicKeyError = 'Could not read a valid PEM public key file.';
+          } else {
+            keyFileError = 'Could not read a valid private key file (maximum 64 KiB).';
+          }
+        });
+      }
     } finally {
       if (mounted) setState(() => pickingKey = false);
     }
