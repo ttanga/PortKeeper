@@ -2544,6 +2544,50 @@ class _CredentialDialogState extends State<CredentialDialog> {
     }
   }
 
+  Widget exportField(String value, {required String label, bool saveFile = false}) {
+    return InputDecorator(
+      decoration: InputDecoration(
+        labelText: label,
+        border: const OutlineInputBorder(),
+        contentPadding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 160),
+              child: SingleChildScrollView(
+                child: SelectableText(
+                  value,
+                  style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+                ),
+              ),
+            ),
+          ),
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              IconButton(
+                tooltip: 'Copy',
+                onPressed: () => copy(value),
+                icon: const Icon(Icons.copy, size: 20),
+                visualDensity: VisualDensity.compact,
+              ),
+              if (saveFile)
+                IconButton(
+                  tooltip: 'Save / share file',
+                  onPressed: () => share(value),
+                  icon: const Icon(Icons.share, size: 20),
+                  visualDensity: VisualDensity.compact,
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final options = widget.ports.where(
@@ -2597,19 +2641,16 @@ class _CredentialDialogState extends State<CredentialDialog> {
           if (content.isEmpty)
             const Text('Choose an assigned port and configure an HTTPS public API origin.')
           else
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 160),
-              child: SingleChildScrollView(child: SelectableText(content)),
+            exportField(content, label: mode == 'command' ? 'curl command' : 'curl config', saveFile: mode != 'command'),
+          if (url != null && mode != 'all')
+            TextButton(onPressed: () => copy(url), child: const Text('Copy URL')),
+          if (mode != 'command' && content.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            exportField(
+              'chmod 600 ~/portkeeper.curl\ncurl --config ~/portkeeper.curl${mode == 'credentials' ? ' "${url ?? 'HTTPS_URL'}"' : ''}',
+              label: 'Usage',
             ),
-          Wrap(spacing: 8, children: [
-            TextButton.icon(onPressed: content.isEmpty ? null : () => copy(content), icon: const Icon(Icons.copy), label: const Text('Copy')),
-            if (mode != 'command')
-              TextButton.icon(onPressed: content.isEmpty ? null : () => share(content), icon: const Icon(Icons.share), label: const Text('Save / share file')),
-            if (url != null && mode != 'all')
-              TextButton(onPressed: () => copy(url), child: const Text('Copy URL')),
-          ]),
-          if (mode != 'command' && content.isNotEmpty)
-            SelectableText('chmod 600 ~/portkeeper.curl\ncurl --config ~/portkeeper.curl${mode == 'credentials' ? ' "${url ?? 'HTTPS_URL'}"' : ''}'),
+          ],
           if (failure != null) Text(failure!),
         ],
       ),
