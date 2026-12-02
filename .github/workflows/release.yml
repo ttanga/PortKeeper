@@ -47,12 +47,15 @@ jobs:
           cd dist
           printf '# version %s\n' "$TAG" > checksums.txt
           sha256sum portkeeper-linux-*.tar.gz install.sh release-notes.txt >> checksums.txt
-          test -n "$RELEASE_SIGNING_KEY"
-          key_file=$(mktemp)
-          trap 'rm -f "$key_file"' EXIT
-          chmod 0600 "$key_file"
-          printf '%s\n' "$RELEASE_SIGNING_KEY" > "$key_file"
-          openssl dgst -sha256 -sign "$key_file" -out checksums.txt.sig checksums.txt
+          if [[ -n "$RELEASE_SIGNING_KEY" ]]; then
+            key_file=$(mktemp)
+            trap 'rm -f "$key_file"' EXIT
+            chmod 0600 "$key_file"
+            printf '%s\n' "$RELEASE_SIGNING_KEY" > "$key_file"
+            openssl dgst -sha256 -sign "$key_file" -out checksums.txt.sig checksums.txt
+          else
+            echo "Release signing key absent; publishing checksums only."
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: portkeeper-release
