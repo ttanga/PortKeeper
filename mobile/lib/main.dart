@@ -194,7 +194,7 @@ class EnrollmentDialog extends StatefulWidget {
 }
 
 class _EnrollmentDialogState extends State<EnrollmentDialog> {
-  final fields = List.generate(11, (i) => TextEditingController(
+  final fields = List.generate(12, (i) => TextEditingController(
     text: i == 3 ? '22' : i == 4 ? 'root' : '',
   ));
   @override
@@ -212,6 +212,7 @@ class _EnrollmentDialogState extends State<EnrollmentDialog> {
     }
     final previous = widget.previous;
     if (previous != null && initial == null) {
+      fields[11].text = previous.releasePublicKey ?? '';
       fields[0].text = previous.label;
       fields[1].text = previous.origin.toString();
       fields[2].text = previous.sshHost ?? previous.origin.host;
@@ -235,6 +236,9 @@ class _EnrollmentDialogState extends State<EnrollmentDialog> {
   bool showPassword = false;
   bool showKeyPassphrase = false;
   bool pickingKey = false;
+  String? publicKeyFileName;
+  int? publicKeyFileSize;
+  String? publicKeyError;
   String? keyFileError;
   String? keyFileName;
   int? keyFileSize;
@@ -297,31 +301,93 @@ class _EnrollmentDialogState extends State<EnrollmentDialog> {
     }
   }
 
-  Future<void> pickPrivateKey() async {
-    setState(() { pickingKey = true; keyFileError = null; });
+  Future<void> pickKey({required bool publicKey}) async {
+    setState(() {
+      pickingKey = true;
+      if (publicKey) { publicKeyError = null; } else { keyFileError = null; }
+    });
     try {
       final file = await openFile();
-      if (file == null || !mounted || !useKey) return;
+      if (file == null || !mounted || (!publicKey && !useKey)) return;
       final size = await file.length();
-      if (size > 64 * 1024) {
-        throw const FormatException('SSH key file exceeds 64 KiB.');
+      if (size > (publicKey ? 16384 : 65536)) {
+        throw const FormatException('Key file is too large.');
       }
       final key = utf8.decode(await file.readAsBytes()).trim();
-      if (!RegExp(r'^-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----').hasMatch(key)) {
+      if (publicKey) {
+        if (key.isEmpty) throw const FormatException('Empty public key.');
+        normalizeReleasePublicKey(key);
+      } else if (!RegExp(r'^-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----').hasMatch(key)) {
         throw const FormatException('Select a PEM or OpenSSH private key file.');
       }
-      if (mounted && useKey) {
-        setState(() {
-          fields[7].text = key;
+      if (!mounted || (!publicKey && !useKey)) return;
+      setState(() {
+        fields[publicKey ? 11 : 7].text = key;
+        if (publicKey) {
+          publicKeyFileName = file.name;
+          publicKeyFileSize = size;
+        } else {
           keyFileName = file.name;
           keyFileSize = size;
-        });
-      }
+        }
+      });
     } catch (_) {
-      if (mounted) setState(() => keyFileError = 'Could not read a valid private key file (maximum 64 KiB).');
+      if (mounted) setState(() {
+        if (publicKey) {
+          publicKeyError = 'Could not read a valid PEM public key file.';
+        } else {
+          keyFileError = 'Could not read a valid private key file (maximum 64 KiB).';
+        }
+      });
     } finally {
       if (mounted) setState(() => pickingKey = false);
     }
+  }
+
+  Widget keyInput({required bool publicKey}) {
+    final index = publicKey ? 11 : 7;
+    final name = publicKey ? publicKeyFileName : keyFileName;
+    final size = publicKey ? publicKeyFileSize : keyFileSize;
+    final error = publicKey ? publicKeyError : keyFileError;
+    final label = publicKey ? 'Release signing public key' : 'SSH private key';
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      if (name == null)
+        field(index, label, lines: 4,
+          hint: publicKey ? 'Default built-in key (optional)' : 'Paste private key',
+          onChanged: (_) => setState(() {}),
+          suffix: IconButton(
+            tooltip: 'Select key file',
+            onPressed: pickingKey ? null : () => pickKey(publicKey: publicKey),
+            icon: const Icon(Icons.folder_open),
+          ),
+        )
+      else
+        InputDecorator(
+          decoration: InputDecoration(labelText: label, border: const OutlineInputBorder()),
+          child: Row(children: [
+            const Icon(Icons.insert_drive_file_outlined),
+            const SizedBox(width: 8),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(name, overflow: TextOverflow.ellipsis),
+              Text('$size bytes'),
+            ])),
+            IconButton(tooltip: 'Remove selected file', icon: const Icon(Icons.close),
+              onPressed: () => setState(() {
+                fields[index].clear();
+                if (publicKey) {
+                  publicKeyFileName = null;
+                  publicKeyFileSize = null;
+                  publicKeyError = null;
+                } else {
+                  keyFileName = null;
+                  keyFileSize = null;
+                  keyFileError = null;
+                }
+              })),
+          ]),
+        ),
+      if (error != null) Text(error, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+    ]);
   }
 
   @override
@@ -425,37 +491,8 @@ class _EnrollmentDialogState extends State<EnrollmentDialog> {
           )
         else ...[
           const SizedBox(height: 12),
-          InkWell(
-            onTap: pickingKey ? null : pickPrivateKey,
-            borderRadius: BorderRadius.circular(8),
-            child: InputDecorator(
-              decoration: const InputDecoration(
-                labelText: 'SSH private key',
-                border: OutlineInputBorder(),
-              ),
-              child: Row(children: [
-                const Icon(Icons.insert_drive_file_outlined),
-                const SizedBox(width: 12),
-                Expanded(child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(keyFileName ?? (fields[7].text.isEmpty ? 'Select key file' : 'Private key loaded'),
-                      maxLines: 1, overflow: TextOverflow.ellipsis),
-                    if (keyFileSize != null)
-                      Text('$keyFileSize bytes', style: Theme.of(context).textTheme.bodySmall),
-                  ],
-                )),
-                if (pickingKey)
-                  const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                else
-                  const Icon(Icons.folder_open),
-              ]),
-            ),
-          ),
+          keyInput(publicKey: false),
           const SizedBox(height: 8),
-          if (keyFileError != null)
-            Text(keyFileError!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
           field(8, 'Key passphrase (optional)', secret: !showKeyPassphrase, suffix: IconButton(
             tooltip: showKeyPassphrase ? 'Hide passphrase' : 'Show passphrase',
             icon: Icon(showKeyPassphrase ? Icons.visibility_off : Icons.visibility),
@@ -500,6 +537,14 @@ class _EnrollmentDialogState extends State<EnrollmentDialog> {
             icon: const Icon(Icons.auto_fix_high),
             label: const Text('Reset to SSH host + default port (8083)'),
           ),
+        ),
+        ExpansionTile(
+          title: const Text('Advanced settings'),
+          initiallyExpanded: fields[11].text.isNotEmpty,
+          children: [
+            keyInput(publicKey: true),
+            const Text('Leave empty to use the built-in trusted release key. Existing VPS trust is never silently replaced.'),
+          ],
         ),
         const SizedBox(height: 12),
           ],
@@ -888,6 +933,13 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           'Enter a server name.',
         );
       }
+      final customKey = values[11].trim();
+      if (customKey.isNotEmpty) {
+        final digest = releaseKeyFingerprint(customKey);
+        final accepted = await confirm(context, 'Verify release signing key',
+          'SHA-256: $digest\n\nCompare with your trusted public key before continuing.');
+        if (!accepted || !mounted) return false;
+      }
       final host = values[2].trim();
       final sshPort = int.tryParse(values[3]) ?? 0;
       final fingerprint = await discoverSSHHostKey(
@@ -941,6 +993,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         openAdminPort: values[9] == 'true',
         release: install ? 'latest' : '',
         installerSHA256: '',
+        releasePublicKey: customKey,
         progress: (value) {
           progress(value);
           if (mounted) setState(() => onboarding = value);

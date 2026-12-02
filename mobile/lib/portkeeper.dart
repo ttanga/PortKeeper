@@ -58,6 +58,7 @@ class ServerProfile {
     this.sshFingerprint,
     this.sshHost,
     this.sshPort,
+    this.releasePublicKey,
     this.favorites = const {},
   });
 
@@ -73,6 +74,7 @@ class ServerProfile {
     sshFingerprint: data['ssh_fingerprint'] as String?,
     sshHost: data['ssh_host'] as String?,
     sshPort: data['ssh_port'] as int?,
+    releasePublicKey: data['release_public_key'] as String?,
     favorites: (data['favorites'] as List).cast<String>().toSet(),
   );
 
@@ -87,6 +89,7 @@ class ServerProfile {
   final String? sshFingerprint;
   final String? sshHost;
   final int? sshPort;
+  final String? releasePublicKey;
   Set<String> favorites;
 
   Json toJson() => {
@@ -101,6 +104,7 @@ class ServerProfile {
     'ssh_fingerprint': sshFingerprint,
     'ssh_host': sshHost,
     'ssh_port': sshPort,
+    'release_public_key': releasePublicKey,
     'favorites': favorites.toList(),
   };
 }

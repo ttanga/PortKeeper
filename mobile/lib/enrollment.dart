@@ -44,6 +44,39 @@ Uri resolveConfiguredAdminOrigin(
   return requested.replace(port: configuredPort);
 }
 
+const defaultReleasePublicKey = '''-----BEGIN PUBLIC KEY-----
+MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEqGA8MqK+eDGYjC6ZO0XA946PYI1x
+KB5FIX0E102KdS6AGmUKzIsc4Ek1nXa5QpopQiiIq3woHOjMaZMGnNaj9A==
+-----END PUBLIC KEY-----''';
+
+String normalizeReleasePublicKey(String value) {
+  final key = value.trim().replaceAll('\r\n', '\n');
+  if (key.isEmpty) return defaultReleasePublicKey;
+  if (key.length > 16384 ||
+      !RegExp(r'^-----BEGIN PUBLIC KEY-----\s+[A-Za-z0-9+/=\s]+-----END PUBLIC KEY-----$').hasMatch(key)) {
+    throw const FormatException('Enter a PEM public key (BEGIN PUBLIC KEY).');
+  }
+  final body = key.replaceAll('-----BEGIN PUBLIC KEY-----', '')
+      .replaceAll('-----END PUBLIC KEY-----', '').replaceAll(RegExp(r'\s'), '');
+  final bytes = base64Decode(body);
+  if (bytes.isEmpty || bytes.first != 0x30) {
+    throw const FormatException('Invalid public key encoding.');
+  }
+  final encoded = base64Encode(bytes);
+  final lines = <String>[];
+  for (var i = 0; i < encoded.length; i += 64) {
+    lines.add(encoded.substring(i, i + 64 > encoded.length ? encoded.length : i + 64));
+  }
+  return '-----BEGIN PUBLIC KEY-----\n${lines.join('\n')}\n-----END PUBLIC KEY-----';
+}
+
+String releaseKeyFingerprint(String value) {
+  final key = normalizeReleasePublicKey(value);
+  final body = key.replaceAll('-----BEGIN PUBLIC KEY-----', '')
+      .replaceAll('-----END PUBLIC KEY-----', '').replaceAll(RegExp(r'\s'), '');
+  return sha256.convert(base64Decode(body)).toString();
+}
+
 const verifiedInstallCommand = r'''
 set -eu
 umask 077
@@ -52,11 +85,9 @@ work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"
 cat > trusted.pem <<'PORTKEEPER_KEY'
------BEGIN PUBLIC KEY-----
-MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEqGA8MqK+eDGYjC6ZO0XA946PYI1x
-KB5FIX0E102KdS6AGmUKzIsc4Ek1nXa5QpopQiiIq3woHOjMaZMGnNaj9A==
------END PUBLIC KEY-----
+__RELEASE_PUBLIC_KEY__
 PORTKEEPER_KEY
+openssl pkey -pubin -in trusted.pem -noout
 download() {
   url=$1
   shift
@@ -112,7 +143,10 @@ printf '%s  install.sh\n' "$hash" | sha256sum -c --strict -
 install -d -o root -g root -m 0755 /etc/portkeeper
 trust=/etc/portkeeper/release-trust.pem
 if test -e "$trust" || test -L "$trust"; then
-  test -f "$trust" && test ! -L "$trust" && cmp -s trusted.pem "$trust"
+  test -f "$trust" && test ! -L "$trust" && cmp -s trusted.pem "$trust" || {
+    echo "Existing VPS release trust differs. Migrate the trusted key explicitly before installation." >&2
+    exit 1
+  }
 else
   install -o root -g root -m 0644 trusted.pem "$trust"
 fi
@@ -124,8 +158,9 @@ progress "PortKeeper binary and configuration are ready"
 ''';
 
 String shellWord(String value) => "'${value.replaceAll("'", "'\"'\"'")}'";
-String verifiedInstallCommandFor(Uri origin, {required bool openAdminPort}) =>
+String verifiedInstallCommandFor(Uri origin, {required bool openAdminPort, String releasePublicKey = ''}) =>
     verifiedInstallCommand
+        .replaceAll('__RELEASE_PUBLIC_KEY__', normalizeReleasePublicKey(releasePublicKey))
         .replaceAll('__ADMIN_HOST__', shellWord(origin.host))
         .replaceAll('__ADMIN_PORT__', shellWord(origin.port.toString()))
         .replaceAll('__OPEN_ADMIN_PORT__', openAdminPort ? ' --open-admin-port' : '');
@@ -226,6 +261,7 @@ Future<ServerProfile> enroll({
   required bool openAdminPort,
   required String release,
   required String installerSHA256,
+  String releasePublicKey = '',
   required void Function(String) progress,
 }) async {
   if (host.isEmpty ||
@@ -352,7 +388,7 @@ Future<ServerProfile> enroll({
     if (release.isNotEmpty) {
       progress('Installing or updating PortKeeper and configuring HTTPS');
       final installOutput = await command(
-        verifiedInstallCommandFor(origin, openAdminPort: openAdminPort),
+        verifiedInstallCommandFor(origin, openAdminPort: openAdminPort, releasePublicKey: releasePublicKey),
         'Signed installation or HTTPS setup failed.',
         timeout: const Duration(minutes: 15),
         onProgress: progress,
@@ -432,6 +468,7 @@ fi
       sshFingerprint: fingerprint,
       sshHost: host.toLowerCase(),
       sshPort: sshPort,
+      releasePublicKey: releasePublicKey.trim().isEmpty ? null : normalizeReleasePublicKey(releasePublicKey),
     );
     progress('Verifying HTTPS and the signed administration API');
     await PortKeeperApi(profile).call('GET', 'info');
