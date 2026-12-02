@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io' show HttpClient, HttpException, SocketException;
+import 'dart:io' show File, HttpClient, HttpClientResponse, HttpException, SocketException;
+import 'package:crypto/crypto.dart';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -3190,12 +3191,16 @@ class MobileUpdateCheck extends ChangeNotifier {
   late final version = native.invokeMethod<String>('appVersion');
   bool checking = false;
   bool _disposed = false;
+  bool installing = false;
+  String? availableVersion;
+  String? installStatus;
+  double? downloadProgress;
   @override
   void dispose() { _disposed = true; super.dispose(); }
   String? updateStatus;
 
   Future<void> checkUpdates() async {
-    if (_disposed || checking) return;
+    if (_disposed || checking || installing) return;
     checking = true;
     notifyListeners();
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
@@ -3232,19 +3237,97 @@ class MobileUpdateCheck extends ChangeNotifier {
           final candidate = tag.substring(8);
           if (!pattern.hasMatch(candidate)) continue;
           final assets = release['assets'];
-          if (assets is! List || !assets.any((a) => a is Map && a['name'] == 'portkeeper-android-' + candidate + '.apk')) continue;
+          if (assets is! List || !assets.any((a) => a is Map && a['name'] == 'portkeeper-android-' + candidate + '.apk') || !assets.any((a) => a is Map && a['name'] == 'mobile-checksums.txt')) continue;
           if (latest == null || compare(candidate, latest) > 0) latest = candidate;
         }
         if (releases.length < 100) break;
         if (page >= 100) throw StateError('Too many release pages');
       }
       final found = latest;
+      if (!_disposed) availableVersion = found != null && compare(found, installed) > 0 ? found : null;
       if (!_disposed) updateStatus = found == null ? 'No mobile releases published' : compare(found, installed) > 0 ? 'Update available: ' + found : 'You are up to date';
     } catch (e) {
       if (!_disposed) updateStatus = 'Check failed: ' + displayError(e);
     } finally {
       client.close(force: true);
       checking = false;
+      if (!_disposed) notifyListeners();
+    }
+  }
+
+  Future<void> installUpdate() async {
+    final target = availableVersion;
+    if (_disposed || checking || installing || target == null) return;
+    installing = true;
+    installStatus = 'Downloading update…';
+    downloadProgress = null;
+    notifyListeners();
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
+    File? apk;
+    bool handedOff = false;
+    try {
+      final permission = await native.invokeMethod<bool>('allowMobileInstall');
+      if (permission != true) {
+        installStatus = 'Allow installation from this app in Android settings, then tap Install again.';
+        return;
+      }
+      final base = 'https://github.com/ttanga/PortKeeper/releases/download/mobile-v' + target + '/';
+      final name = 'portkeeper-android-' + target + '.apk';
+      Future<HttpClientResponse> get(String url) async {
+        final request = await client.getUrl(Uri.parse(url)).timeout(const Duration(seconds: 20));
+        request.headers.set('User-Agent', 'PortKeeper-Mobile');
+        final response = await request.close().timeout(const Duration(seconds: 30));
+        if (response.statusCode != 200) throw HttpException('Download HTTP ' + response.statusCode.toString());
+        return response;
+      }
+      final checksums = await get(base + 'mobile-checksums.txt');
+      final checksumBytes = <int>[];
+      await for (final List<int> chunk in checksums.timeout(const Duration(seconds: 30))) {
+        checksumBytes.addAll(chunk);
+        if (checksumBytes.length > 65536) throw const FormatException('Checksum file too large');
+      }
+      String? expected;
+      for (final line in utf8.decode(checksumBytes).split('\n')) {
+        final match = RegExp(r'^([a-fA-F0-9]{64}) [ *](.+)$').firstMatch(line.trimRight());
+        if (match != null && match.group(2) == name) expected = match.group(1)!.toLowerCase();
+      }
+      if (expected == null) throw const FormatException('APK checksum missing');
+      final path = await native.invokeMethod<String>('mobileUpdatePath');
+      if (path == null) throw StateError('Update storage unavailable');
+      apk = File(path);
+      final response = await get(base + name);
+      final int total = response.contentLength;
+      var received = 0;
+      final sink = apk.openWrite();
+      try {
+        await for (final List<int> chunk in response.timeout(const Duration(seconds: 30))) {
+          received += chunk.length;
+          if (received > 256 * 1024 * 1024) throw const FormatException('APK too large');
+          sink.add(chunk);
+          if (total > 0) downloadProgress = (received / total).clamp(0.0, 1.0).toDouble();
+          if (!_disposed) notifyListeners();
+        }
+        await sink.flush();
+      } finally {
+        await sink.close();
+      }
+      installStatus = 'Verifying update…';
+      downloadProgress = null;
+      if (!_disposed) notifyListeners();
+      final digest = await sha256.bind(apk.openRead()).first;
+      if (digest.toString() != expected) throw const FormatException('APK checksum mismatch');
+      if (_disposed) return;
+      handedOff = await native.invokeMethod<bool>('installMobileUpdate', {'version': target}) == true;
+      if (!handedOff) throw StateError('Android installer unavailable');
+      installStatus = 'Confirm installation in Android.';
+    } catch (e) {
+      installStatus = 'Installation failed: ' + displayError(e);
+    } finally {
+      client.close(force: true);
+      if (!handedOff && apk != null) {
+        try { await apk.delete(); } catch (_) {}
+      }
+      installing = false;
       if (!_disposed) notifyListeners();
     }
   }
@@ -3308,9 +3391,22 @@ class _AppSettingsState extends State<AppSettings> {
           title: Text(updates.checking ? 'Checking for updates…' : 'Check for updates'),
           subtitle: updates.updateStatus == null ? null : Text(updates.updateStatus!),
           trailing: updates.checking ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2)) : null,
-          enabled: !updates.checking,
-          onTap: updates.checking ? null : updates.checkUpdates,
+          enabled: !updates.checking && !updates.installing,
+          onTap: updates.checking || updates.installing ? null : updates.checkUpdates,
         ),
+      ),
+      AnimatedBuilder(
+        animation: updates,
+        builder: (context, _) => Column(children: [
+          if (updates.availableVersion != null)
+            FilledButton.icon(
+              onPressed: updates.checking || updates.installing ? null : updates.installUpdate,
+              icon: const Icon(Icons.download),
+              label: Text('Install ' + updates.availableVersion!),
+            ),
+          if (updates.installing) LinearProgressIndicator(value: updates.downloadProgress),
+          if (updates.installStatus != null) Padding(padding: const EdgeInsets.all(12), child: Text(updates.installStatus!)),
+        ]),
       ),
     ]),
   );

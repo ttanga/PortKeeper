@@ -29,6 +29,36 @@ class MainActivity : FlutterActivity() {
                     val settings = getSharedPreferences("profiles", MODE_PRIVATE)
                     when (call.method) {
                         "deviceName" -> result.success(listOf(android.os.Build.MANUFACTURER, android.os.Build.MODEL).filter { it.isNotBlank() }.distinct().joinToString(" "))
+                        "allowMobileInstall" -> {
+                            val allowed = android.os.Build.VERSION.SDK_INT < 26 || packageManager.canRequestPackageInstalls()
+                            if (!allowed) startActivity(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + packageName)))
+                            result.success(allowed)
+                        }
+                        "mobileUpdatePath" -> {
+                            val dir = File(cacheDir, "mobile-updates")
+                            check(dir.isDirectory || dir.mkdirs())
+                            result.success(File(dir, "update.apk").absolutePath)
+                        }
+                        "installMobileUpdate" -> {
+                            val file = File(cacheDir, "mobile-updates/update.apk")
+                            val flags = if (android.os.Build.VERSION.SDK_INT >= 28) android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES else android.content.pm.PackageManager.GET_SIGNATURES
+                            val incoming = requireNotNull(packageManager.getPackageArchiveInfo(file.absolutePath, flags))
+                            val installed = packageManager.getPackageInfo(packageName, flags)
+                            require(incoming.packageName == packageName && incoming.versionName == call.argument<String>("version"))
+                            if (android.os.Build.VERSION.SDK_INT >= 28) {
+                                require(incoming.longVersionCode > installed.longVersionCode)
+                                require(incoming.signingInfo!!.apkContentsSigners.toSet() == installed.signingInfo!!.apkContentsSigners.toSet())
+                            } else {
+                                require(incoming.versionCode > installed.versionCode)
+                                require(incoming.signatures!!.toSet() == installed.signatures!!.toSet())
+                            }
+                            val uri = FileProvider.getUriForFile(this, packageName + ".exports", file)
+                            startActivity(Intent(Intent.ACTION_VIEW).apply {
+                                setDataAndType(uri, "application/vnd.android.package-archive")
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            })
+                            result.success(true)
+                        }
                         "appVersion" -> result.success(packageManager.getPackageInfo(packageName, 0).versionName)
                         "loadDarkTheme" -> result.success(settings.getBoolean("darkTheme", false))
                         "saveDarkTheme" -> result.success(settings.edit().putBoolean("darkTheme", call.argument<Boolean>("enabled")!!).commit())
