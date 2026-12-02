@@ -84,10 +84,6 @@ progress() { printf 'PK_PROGRESS:%s\n' "$1"; }
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"
-cat > trusted.pem <<'PORTKEEPER_KEY'
-__RELEASE_PUBLIC_KEY__
-PORTKEEPER_KEY
-openssl pkey -pubin -in trusted.pem -noout
 download() {
   url=$1
   shift
@@ -120,9 +116,6 @@ test "$effective" = "https://github.com/ttanga/PortKeeper/releases/tag/$tag"
 base="https://github.com/ttanga/PortKeeper/releases/download/$tag"
 progress "Downloading checksums.txt"
 download "$base/checksums.txt" --max-filesize 32768 -o checksums.txt
-progress "Downloading checksums.txt.sig"
-download "$base/checksums.txt.sig" --max-filesize 8192 -o checksums.txt.sig
-openssl dgst -sha256 -verify trusted.pem -signature checksums.txt.sig checksums.txt
 grep -Fxq "# version $tag" checksums.txt
 state=$(systemctl show portkeeper.service -p LoadState --value)
 if test "$state" = loaded && systemctl is-active --quiet portkeeper; then
@@ -141,15 +134,6 @@ progress "Downloading install.sh"
 download "$base/install.sh" --max-filesize 262144 -o install.sh
 printf '%s  install.sh\n' "$hash" | sha256sum -c --strict -
 install -d -o root -g root -m 0755 /etc/portkeeper
-trust=/etc/portkeeper/release-trust.pem
-if test -e "$trust" || test -L "$trust"; then
-  test -f "$trust" && test ! -L "$trust" && cmp -s trusted.pem "$trust" || {
-    echo "Existing VPS release trust differs. Migrate the trusted key explicitly before installation." >&2
-    exit 1
-  }
-else
-  install -o root -g root -m 0644 trusted.pem "$trust"
-fi
 PORTKEEPER_PREFETCHED=1 bash install.sh --admin-host __ADMIN_HOST__ --admin-port __ADMIN_PORT____OPEN_ADMIN_PORT__
 app=$(cat /etc/portkeeper/install-root)
 test -x "$app/portkeeper"
@@ -160,7 +144,6 @@ progress "PortKeeper binary and configuration are ready"
 String shellWord(String value) => "'${value.replaceAll("'", "'\"'\"'")}'";
 String verifiedInstallCommandFor(Uri origin, {required bool openAdminPort, String releasePublicKey = ''}) =>
     verifiedInstallCommand
-        .replaceAll('__RELEASE_PUBLIC_KEY__', normalizeReleasePublicKey(releasePublicKey))
         .replaceAll('__ADMIN_HOST__', shellWord(origin.host))
         .replaceAll('__ADMIN_PORT__', shellWord(origin.port.toString()))
         .replaceAll('__OPEN_ADMIN_PORT__', openAdminPort ? ' --open-admin-port' : '');
@@ -389,7 +372,7 @@ Future<ServerProfile> enroll({
       progress('Installing or updating PortKeeper and configuring HTTPS');
       final installOutput = await command(
         verifiedInstallCommandFor(origin, openAdminPort: openAdminPort, releasePublicKey: releasePublicKey),
-        'Signed installation or HTTPS setup failed.',
+        'Installation or HTTPS setup failed.',
         timeout: const Duration(minutes: 15),
         onProgress: progress,
       );
@@ -468,7 +451,7 @@ fi
       sshFingerprint: fingerprint,
       sshHost: host.toLowerCase(),
       sshPort: sshPort,
-      releasePublicKey: releasePublicKey.trim().isEmpty ? null : normalizeReleasePublicKey(releasePublicKey),
+      releasePublicKey: releasePublicKey.trim().isEmpty ? null : releasePublicKey,
     );
     progress('Verifying HTTPS and the signed administration API');
     await PortKeeperApi(profile).call('GET', 'info');
