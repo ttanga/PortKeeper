@@ -18,12 +18,15 @@ class PortKeeperApp extends StatefulWidget {
   State<PortKeeperApp> createState() => _PortKeeperAppState();
 }
 
-class _PortKeeperAppState extends State<PortKeeperApp> {
+class _PortKeeperAppState extends State<PortKeeperApp> with WidgetsBindingObserver {
+  final mobileUpdates = MobileUpdateCheck();
   final dark = ValueNotifier<bool>(false);
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     unawaited(loadTheme());
+    unawaited(mobileUpdates.checkUpdates());
   }
   Future<void> loadTheme() async {
     try {
@@ -32,7 +35,16 @@ class _PortKeeperAppState extends State<PortKeeperApp> {
     } catch (_) { /* Default to light theme. */ }
   }
   @override
-  void dispose() { dark.dispose(); super.dispose(); }
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) unawaited(mobileUpdates.checkUpdates());
+  }
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    mobileUpdates.dispose();
+    dark.dispose();
+    super.dispose();
+  }
   @override
   Widget build(BuildContext context) => ValueListenableBuilder<bool>(
     valueListenable: dark,
@@ -44,7 +56,7 @@ class _PortKeeperAppState extends State<PortKeeperApp> {
       colorSchemeSeed: const Color(0xff64bcb1),
       brightness: Brightness.dark,
     ),
-    home: Home(dark: dark),
+    home: Home(dark: dark, mobileUpdates: mobileUpdates),
   ));
 }
 
@@ -853,7 +865,8 @@ class _TLSProgressState extends State<TLSProgress> {
 }
 
 class Home extends StatefulWidget {
-  const Home({super.key, this.dark});
+  const Home({super.key, this.dark, this.mobileUpdates});
+  final MobileUpdateCheck? mobileUpdates;
   final ValueNotifier<bool>? dark;
   @override
   State<Home> createState() => _HomeState();
@@ -1161,7 +1174,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           IconButton(
             tooltip: 'Settings',
             icon: const Icon(Icons.settings_outlined),
-            onPressed: () => Navigator.push<void>(context, MaterialPageRoute(builder: (_) => AppSettings(dark: widget.dark))),
+            onPressed: () => Navigator.push<void>(context, MaterialPageRoute(builder: (_) => AppSettings(dark: widget.dark, updates: widget.mobileUpdates))),
           ),
         ],
       ),
@@ -3173,20 +3186,18 @@ class PortKeeperLogoPainter extends CustomPainter {
   bool shouldRepaint(covariant PortKeeperLogoPainter oldDelegate) => false;
 }
 
-class AppSettings extends StatefulWidget {
-  const AppSettings({super.key, required this.dark});
-  final ValueNotifier<bool>? dark;
-  @override
-  State<AppSettings> createState() => _AppSettingsState();
-}
-
-class _AppSettingsState extends State<AppSettings> {
+class MobileUpdateCheck extends ChangeNotifier {
   late final version = native.invokeMethod<String>('appVersion');
   bool checking = false;
+  bool _disposed = false;
+  @override
+  void dispose() { _disposed = true; super.dispose(); }
   String? updateStatus;
 
   Future<void> checkUpdates() async {
-    setState(() { checking = true; updateStatus = null; });
+    if (_disposed || checking) return;
+    checking = true;
+    notifyListeners();
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
     try {
       final installed = await version;
@@ -3228,13 +3239,32 @@ class _AppSettingsState extends State<AppSettings> {
         if (page >= 100) throw StateError('Too many release pages');
       }
       final found = latest;
-      if (mounted) setState(() => updateStatus = found == null ? 'No mobile releases published' : compare(found, installed) > 0 ? 'Update available: ' + found : 'You are up to date');
+      if (!_disposed) updateStatus = found == null ? 'No mobile releases published' : compare(found, installed) > 0 ? 'Update available: ' + found : 'You are up to date';
     } catch (e) {
-      if (mounted) setState(() => updateStatus = 'Check failed: ' + displayError(e));
+      if (!_disposed) updateStatus = 'Check failed: ' + displayError(e);
     } finally {
       client.close(force: true);
-      if (mounted) setState(() => checking = false);
+      checking = false;
+      if (!_disposed) notifyListeners();
     }
+  }
+
+}
+
+class AppSettings extends StatefulWidget {
+  const AppSettings({super.key, required this.dark, this.updates});
+  final ValueNotifier<bool>? dark;
+  final MobileUpdateCheck? updates;
+  @override
+  State<AppSettings> createState() => _AppSettingsState();
+}
+
+class _AppSettingsState extends State<AppSettings> {
+  late final updates = widget.updates ?? MobileUpdateCheck();
+  @override
+  void dispose() {
+    if (widget.updates == null) updates.dispose();
+    super.dispose();
   }
 
   @override
@@ -3260,7 +3290,7 @@ class _AppSettingsState extends State<AppSettings> {
         ),
       const Divider(),
       FutureBuilder<String?>(
-        future: version,
+        future: updates.version,
         builder: (context, snapshot) => ListTile(
           leading: const Icon(Icons.info_outline),
           title: const Text('App version'),
@@ -3271,12 +3301,16 @@ class _AppSettingsState extends State<AppSettings> {
                   : 'Loading…'),
         ),
       ),
-      ListTile(
-        leading: const Icon(Icons.refresh),
-        title: const Text('Check for updates'),
-        subtitle: updateStatus == null ? null : Text(updateStatus!),
-        trailing: checking ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2)) : null,
-        onTap: checking ? null : checkUpdates,
+      AnimatedBuilder(
+        animation: updates,
+        builder: (context, _) => ListTile(
+          leading: const Icon(Icons.refresh),
+          title: Text(updates.checking ? 'Checking for updates…' : 'Check for updates'),
+          subtitle: updates.updateStatus == null ? null : Text(updates.updateStatus!),
+          trailing: updates.checking ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2)) : null,
+          enabled: !updates.checking,
+          onTap: updates.checking ? null : updates.checkUpdates,
+        ),
       ),
     ]),
   );
