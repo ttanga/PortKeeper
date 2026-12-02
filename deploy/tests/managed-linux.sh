@@ -206,6 +206,21 @@ phase available
 printf 'invalid\n' > /releases/v2.3.2/checksums.txt.sig
 update check
 phase available
+printf '1\n' > /etc/portkeeper/verify-release
+chmod 0600 /etc/portkeeper/verify-release
+expect_failure update check
+phase failed
+openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out /run/fixture-signing.pem
+openssl pkey -in /run/fixture-signing.pem -pubout -out /etc/portkeeper/release-trust.pem
+expect_failure update check
+phase failed
+rm /releases/v2.3.2/checksums.txt.sig
+expect_failure update check
+phase failed
+openssl dgst -sha256 -sign /run/fixture-signing.pem -out /releases/v2.3.2/checksums.txt.sig /releases/v2.3.2/checksums.txt
+update check
+phase available
+printf '0\n' > /etc/portkeeper/verify-release
 archive=/releases/v2.3.2/portkeeper-linux-$arch.tar.gz
 cp "$archive" /run/good-archive
 printf 'invalid\n' > "$archive"
