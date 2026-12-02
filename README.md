@@ -538,7 +538,7 @@ See [Mobile v2 operations](docs/mobile-v2/OPERATIONS.md) for enrollment, signing
 
 ### Release signing secrets
 
-Server release signature enforcement is currently disabled for personal deployments. Installers and updaters use HTTPS from the official GitHub repository and SHA-256 checksums; no public key or signature file is required. The release workflow still signs when the existing secret is configured. Older clients and workers must be upgraded before relying on unsigned releases. Android APK signing remains mandatory for distribution.
+Server release signature verification is optional and off by default. Mobile enrollment Advanced settings can enable it and select an optional PEM public key (otherwise the built-in key). The installer persists the policy in root-owned /etc/portkeeper/verify-release; subsequent updates enforce it. HTTPS and SHA-256 checksums are always required. The release workflow still signs when the existing secret is configured. Older clients and workers must be upgraded before relying on unsigned releases. Android APK signing remains mandatory for distribution.
 
 
 Run locally with authenticated GitHub CLI (`gh auth login`), OpenSSL, Python 3 (server), and JDK keytool (Android):
