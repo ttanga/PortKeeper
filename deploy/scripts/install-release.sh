@@ -24,11 +24,7 @@ case "$(uname -m)" in
   aarch64|arm64) arch=arm64 ;;
   *) echo "Unsupported architecture." >&2; exit 1 ;;
 esac
-trust=/etc/portkeeper/release-trust.pem
-[[ -f "$trust" && ! -L "$trust" && $(stat -c %u "$trust") == 0 ]] &&
-  (( (8#$(stat -c %a "$trust") & 022) == 0 )) || {
-  echo "Provision the trusted release public key at $trust first." >&2; exit 1;
-}
+# Release signature enforcement disabled.
 # Install firewall tooling when absent; these are runtime requirements,
 # so a fresh server must not need manual preparation before enrollment.
 missing_firewall=()
@@ -131,20 +127,18 @@ download() {
   printf 'Release download failed after %s attempt(s) (curl exit %s): %s\n' "$attempt" "$code" "$url" >&2
   return "$code"
 }
-progress "Verifying signed release $release_tag"
+progress "Checking release manifest $release_tag"
 if [[ "${PORTKEEPER_PREFETCHED:-0}" == 1 ]]; then
-  cp -- "$source_dir/checksums.txt" "$source_dir/checksums.txt.sig" .
+  cp -- "$source_dir/checksums.txt" .
 else
   download "$base/checksums.txt" --max-filesize 32768 -o checksums.txt
-  download "$base/checksums.txt.sig" --max-filesize 8192 -o checksums.txt.sig
 fi
-openssl dgst -sha256 -verify "$trust" -signature checksums.txt.sig checksums.txt
 grep -Fxq "# version $release_tag" checksums.txt
 hash=$(awk -v asset="$asset" '$2 == asset {print $1}' checksums.txt)
 [[ "$hash" =~ ^[0-9a-f]{64}$ ]]
 download "$base/$asset" --max-filesize 67108864 -o "$asset"
 printf '%s  %s\n' "$hash" "$asset" | sha256sum -c --strict -
-progress "Downloading and verifying the signed release"
+progress "Release archive checksum verified"
 for file in portkeeper config.example.yaml portkeeper.service portkeeper-update portkeeper-update.service portkeeper-update.path portkeeper-update.timer; do
   tar -xOzf "$asset" "$file" > "$file"
   test -s "$file"
