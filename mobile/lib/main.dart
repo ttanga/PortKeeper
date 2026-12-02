@@ -1028,18 +1028,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         title: Row(children: [
           const CustomPaint(size: Size(30, 30), painter: PortKeeperLogoPainter()),
           const SizedBox(width: 8),
-          const Flexible(child: Text('PortKeeper', overflow: TextOverflow.ellipsis)),
-        ]),
-        actions: [
-          if (tab == 1 || profile == null)
-            IconButton(
-              tooltip: 'Add server',
-              onPressed: onboarding != null || loading ? null : () => add(true),
-              icon: const Icon(Icons.add),
-            ),
-          if (profiles.isNotEmpty && tab != 1 && profile != null)
-            SizedBox(
-              width: 152,
+          if (tab == 0 && profile != null)
+            Expanded(
               child: DropdownButton<ServerProfile>(
                 value: profile,
                 isExpanded: true,
@@ -1056,6 +1046,16 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                     ? null
                     : (p) => unawaited(rememberSelection(p)),
               ),
+            )
+          else
+            const Flexible(child: Text('PortKeeper', overflow: TextOverflow.ellipsis)),
+        ]),
+        actions: [
+          if (tab == 1 || profile == null)
+            IconButton(
+              tooltip: 'Add server',
+              onPressed: onboarding != null || loading ? null : () => add(true),
+              icon: const Icon(Icons.add),
             ),
         ],
       ),
