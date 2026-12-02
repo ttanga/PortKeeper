@@ -2560,7 +2560,7 @@ class _CredentialDialogState extends State<CredentialDialog> {
     final urls = options.map((p) => urlFor(p['port_id'])).whereType<String>().toSet();
     final content = switch (mode) {
       'all' => urls.isEmpty ? '' : '$credentials${urls.map((u) => 'url = "$u"\n').join()}',
-      'port' => url == null ? '' : credentials + 'url = "$url"\n',
+      'port' => url == null ? '' : '${credentials}url = "$url"\n',
       'command' => url == null ? '' : 'curl --digest --request POST --user "$credential" "$url"',
       _ => credentials,
     };
