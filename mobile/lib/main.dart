@@ -2601,10 +2601,19 @@ class _CredentialDialogState extends State<CredentialDialog> {
     final url = urlFor(target);
     final credential = '${widget.client['id']}:${widget.secret}';
     final credentials = 'digest\nrequest = "POST"\nuser = "$credential"\n';
-    final urls = options.map((p) => urlFor(p['port_id'])).whereType<String>().toSet();
+    String entry(Json p, String u) {
+      final service = (p['service_name'] ?? '').toString().replaceAll(RegExp(r'[\r\n\x00-\x1f\x7f]'), ' ').trim();
+      final label = service.isEmpty ? 'TCP ${p['port']}' : '$service - TCP ${p['port']}';
+      return '\n# $label\nurl = "$u"\n';
+    }
+    final entries = <String, String>{};
+    for (final p in options) {
+      final u = urlFor(p['port_id']);
+      if (u != null) entries[u] = entry(p, u);
+    }
     final content = switch (mode) {
-      'all' => urls.isEmpty ? '' : '$credentials${urls.map((u) => 'url = "$u"\n').join()}',
-      'port' => url == null ? '' : '${credentials}url = "$url"\n',
+      'all' => entries.isEmpty ? '' : '$credentials${entries.values.join()}',
+      'port' => url == null || !entries.containsKey(url) ? '' : '$credentials${entries[url]}',
       'command' => url == null ? '' : 'curl --digest --request POST --user "$credential" "$url"',
       _ => credentials,
     };
