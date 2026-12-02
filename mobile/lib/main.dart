@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io' show HttpException, SocketException;
+import 'dart:io' show HttpClient, HttpException, SocketException;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -3173,16 +3173,30 @@ class PortKeeperLogoPainter extends CustomPainter {
   bool shouldRepaint(covariant PortKeeperLogoPainter oldDelegate) => false;
 }
 
-class AppSettings extends StatelessWidget {
+class AppSettings extends StatefulWidget {
   const AppSettings({super.key, required this.dark});
   final ValueNotifier<bool>? dark;
   @override
-  Widget build(BuildContext context) => Scaffold(
+  State<AppSettings> createState() => _AppSettingsState();
+}
+
+class _AppSettingsState extends State<AppSettings> {
+  late final version = native.invokeMethod<String>('appVersion');
+  bool checking = false;
+  String? updateStatus;
+
+  Future<void> checkUpdates() async {
+    setState(() { checking = true; updateStatus = null; });
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
+    try {
+      final installed = await version;
+      if (installed == null) throw StateError('Installed version unavailable');
+      final pattern = RegExp(r'^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)
     appBar: AppBar(title: const Text('Settings')),
     body: ListView(children: [
-      if (dark != null)
+      if (widget.dark != null)
         ValueListenableBuilder<bool>(
-          valueListenable: dark!,
+          valueListenable: widget.dark!,
           builder: (context, enabled, _) => SwitchListTile(
             title: const Text('Dark theme'),
             value: enabled,
@@ -3190,7 +3204,90 @@ class AppSettings extends StatelessWidget {
               try {
                 final saved = await native.invokeMethod<bool>('saveDarkTheme', {'enabled': value});
                 if (saved != true) throw StateError('Could not save theme.');
-                dark!.value = value;
+                widget.dark!.value = value;
+              } catch (e) {
+                if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(displayError(e))));
+              }
+            },
+          ),
+        ),
+      const Divider(),
+      FutureBuilder<String?>(
+        future: version,
+        builder: (context, snapshot) => ListTile(
+          leading: const Icon(Icons.info_outline),
+          title: const Text('App version'),
+          subtitle: Text(snapshot.hasError
+              ? 'Unavailable'
+              : snapshot.connectionState == ConnectionState.done
+                  ? snapshot.data ?? 'Unavailable'
+                  : 'Loading…'),
+        ),
+      ),
+    ]),
+  );
+}
+);
+      List<BigInt> parts(String value) {
+        if (!pattern.hasMatch(value)) throw FormatException('Invalid version', value);
+        return value.split('.').map(BigInt.parse).toList();
+      }
+      int compare(String a, String b) {
+        final x = parts(a), y = parts(b);
+        for (var i = 0; i < 3; i++) {
+          final c = x[i].compareTo(y[i]);
+          if (c != 0) return c;
+        }
+        return 0;
+      }
+      parts(installed);
+      String? latest;
+      for (var page = 1; ; page++) {
+        final uri = Uri.https('api.github.com', '/repos/ttanga/PortKeeper/releases', {'per_page': '100', 'page': page.toString()});
+        final request = await client.getUrl(uri).timeout(const Duration(seconds: 15));
+        request.headers.set('User-Agent', 'PortKeeper-Mobile');
+        request.headers.set('Accept', 'application/vnd.github+json');
+        final response = await request.close().timeout(const Duration(seconds: 15));
+        if (response.statusCode != 200) throw HttpException('GitHub HTTP ' + response.statusCode.toString());
+        final releases = jsonDecode(await utf8.decoder.bind(response).join().timeout(const Duration(seconds: 30))) as List<dynamic>;
+        for (final release in releases) {
+          if (release is! Map || release['draft'] != false || release['prerelease'] != false) continue;
+          final tag = release['tag_name'];
+          if (tag is! String || !tag.startsWith('mobile-v')) continue;
+          final candidate = tag.substring(8);
+          if (!pattern.hasMatch(candidate)) continue;
+          final assets = release['assets'];
+          if (assets is! List || !assets.any((a) => a is Map && a['name'] == 'portkeeper-android-' + candidate + '.apk')) continue;
+          if (latest == null || compare(candidate, latest) > 0) latest = candidate;
+        }
+        if (releases.length < 100) break;
+        if (page >= 100) throw StateError('Too many release pages');
+      }
+      final found = latest;
+      if (mounted) setState(() => updateStatus = found == null ? 'No mobile releases published' : compare(found, installed) > 0 ? 'Update available: ' + found : 'You are up to date');
+    } catch (e) {
+      if (mounted) setState(() => updateStatus = 'Check failed: ' + displayError(e));
+    } finally {
+      client.close(force: true);
+      if (mounted) setState(() => checking = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Settings')),
+    body: ListView(children: [
+      if (widget.dark != null)
+        ValueListenableBuilder<bool>(
+          valueListenable: widget.dark!,
+          builder: (context, enabled, _) => SwitchListTile(
+            title: const Text('Dark theme'),
+            value: enabled,
+            onChanged: (value) async {
+              try {
+                final saved = await native.invokeMethod<bool>('saveDarkTheme', {'enabled': value});
+                if (saved != true) throw StateError('Could not save theme.');
+                widget.dark!.value = value;
               } catch (e) {
                 if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(displayError(e))));
               }
@@ -3209,6 +3306,13 @@ class AppSettings extends StatelessWidget {
                   ? snapshot.data ?? 'Unavailable'
                   : 'Loading…'),
         ),
+      ),
+      ListTile(
+        leading: const Icon(Icons.refresh),
+        title: const Text('Check for updates'),
+        subtitle: updateStatus == null ? null : Text(updateStatus!),
+        trailing: checking ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2)) : null,
+        onTap: checking ? null : checkUpdates,
       ),
     ]),
   );
