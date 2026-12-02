@@ -1954,11 +1954,6 @@ class _ServerViewState extends State<ServerView> {
             ]),
             adminGroup('SERVER', [
               adminItem(Icons.settings_outlined, 'Settings', 'Network, security and access defaults', settings),
-              if ((info['capabilities'] as List? ?? []).contains('admin_password'))
-                adminItem(Icons.password, 'Administrator password', 'Change browser administrator password', administratorPassword),
-              if ((info['capabilities'] as List? ?? []).contains('updater'))
-                adminItem(Icons.verified_user_outlined, 'Release signature verification', 'Default update verification and public key', releasePolicy),
-              adminItem(Icons.lock_outline, 'TLS certificates', widget.profile.pendingCertificate != null ? 'Pending confirmation · tap to retry' : 'Certificate and private key paths', tlsCertificates),
               if ((info['capabilities'] as List? ?? []).contains('updater'))
                 adminItem(Icons.system_update_alt, 'Server update',
                   (info['update'] is Map && info['update']['phase'] == 'available')
@@ -1973,6 +1968,11 @@ class _ServerViewState extends State<ServerView> {
               }),
               adminItem(Icons.smartphone, 'Devices', 'Authorized administrator devices', () => openManagement('devices')),
               adminItem(Icons.assignment_outlined, 'Audit', 'Access and activity history', () => openManagement('audit')),
+              if ((info['capabilities'] as List? ?? []).contains('admin_password'))
+                adminItem(Icons.password, 'Administrator password', 'Change browser administrator password', administratorPassword),
+              if ((info['capabilities'] as List? ?? []).contains('updater'))
+                adminItem(Icons.verified_user_outlined, 'Release signature verification', 'Default update verification and public key', releasePolicy),
+              adminItem(Icons.lock_outline, 'TLS certificates', widget.profile.pendingCertificate != null ? 'Pending confirmation · tap to retry' : 'Certificate and private key paths', tlsCertificates),
             ]),
             adminGroup('CONFIGURATION', [
               adminItem(Icons.upload_file, 'Export configuration', 'Export to JSON', () => transfer('export')),
