@@ -1,0 +1,72 @@
+name: PortKeeper Mobile Release
+on:
+  push:
+    tags: ['mobile-v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Mobile version (e.g. 1.0.0 or v1.0.0)'
+        required: true
+        type: string
+permissions:
+  contents: write
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Validate version
+        env:
+          VERSION: ${{ inputs.version || github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [[ "$VERSION" =~ ^[[:space:]]*(mobile-v|v)?[[:space:]]*((0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))[[:space:]]*$ ]]; then
+            VERSION="${BASH_REMATCH[2]}"
+          else
+            echo "::error::Invalid mobile version. Use 1.0.0 or v1.0.0."
+            exit 1
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+      - run: flutter pub get
+        working-directory: mobile
+      - run: flutter analyze && flutter test
+        working-directory: mobile
+      - name: Build signed release APK
+        working-directory: mobile
+        env:
+          KEYSTORE_BASE64: ${{ secrets.PORTKEEPER_ANDROID_KEYSTORE_BASE64 }}
+          PORTKEEPER_ANDROID_STORE_PASSWORD: ${{ secrets.PORTKEEPER_ANDROID_STORE_PASSWORD }}
+          PORTKEEPER_ANDROID_KEY_ALIAS: ${{ secrets.PORTKEEPER_ANDROID_KEY_ALIAS }}
+          PORTKEEPER_ANDROID_KEY_PASSWORD: ${{ secrets.PORTKEEPER_ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$KEYSTORE_BASE64"
+          test -n "$PORTKEEPER_ANDROID_STORE_PASSWORD"
+          test -n "$PORTKEEPER_ANDROID_KEY_ALIAS"
+          test -n "$PORTKEEPER_ANDROID_KEY_PASSWORD"
+          export PORTKEEPER_ANDROID_KEYSTORE="$RUNNER_TEMP/portkeeper-release.jks"
+          umask 077
+          trap 'rm -f "$PORTKEEPER_ANDROID_KEYSTORE"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$PORTKEEPER_ANDROID_KEYSTORE"
+          flutter build apk --release --build-name "$VERSION" --build-number "$GITHUB_RUN_NUMBER"
+          mkdir -p ../mobile-dist
+          cp build/app/outputs/flutter-apk/app-release.apk "../mobile-dist/portkeeper-android-$VERSION.apk"
+          cd ../mobile-dist
+          sha256sum *.apk > mobile-checksums.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: portkeeper-android-release
+          path: mobile-dist/
+      - name: Publish mobile release without replacing latest server release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "mobile-v$VERSION" mobile-dist/* --target "$GITHUB_SHA" --title "PortKeeper Mobile $VERSION" --generate-notes --latest=false
