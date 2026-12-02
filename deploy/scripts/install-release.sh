@@ -203,9 +203,13 @@ if [[ "$mode" == migrate ]]; then
   fi
 else
   progress "Preparing a fresh PortKeeper installation"
-  cat > initial.yaml <<'YAML'
+  public_bind=0.0.0.0
+  case "${admin_host,,}" in
+    localhost|localhost.|127.*|::1|\[::1\]) public_bind=127.0.0.1 ;;
+  esac
+  cat > initial.yaml <<YAML
 version: 2
-listen_addr: "127.0.0.1:8082"
+listen_addr: "$public_bind:8082"
 default_ttl: "24h"
 state_file: "/var/lib/portkeeper/state.json"
 rate_limit_requests: 10
