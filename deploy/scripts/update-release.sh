@@ -52,6 +52,9 @@ verify_arch() {
 exec 9>/run/lock/portkeeper-install.lock
 flock -n 9 || exit 1
 
+# Publish policy before discovery throttling, including after upgrading an older worker.
+publish_policy
+
 updater_status() {
   write_status "$1" "$installed" "$available" "$2" "$notes"
 }
@@ -137,6 +140,7 @@ complete_install() {
     install -o root -g root -m 0700 "$job/backup/next-updater" "$job/.worker-new"
     mv -fT "$job/.worker-new" "$job/worker"
     sync -f "$job"
+    "$job/worker" --initialize-status "$available"
   fi
   installed=$available
   updater_status succeeded 'The new version started and passed local health checks.'
