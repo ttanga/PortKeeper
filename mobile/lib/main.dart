@@ -194,7 +194,7 @@ class EnrollmentDialog extends StatefulWidget {
 }
 
 class _EnrollmentDialogState extends State<EnrollmentDialog> {
-  final fields = List.generate(12, (i) => TextEditingController(
+  final fields = List.generate(13, (i) => TextEditingController(
     text: i == 3 ? '22' : i == 4 ? 'root' : '',
   ));
   @override
@@ -207,12 +207,14 @@ class _EnrollmentDialogState extends State<EnrollmentDialog> {
         fields[i].text = initial[i];
       }
       useKey = fields[7].text.isNotEmpty;
+      verifyRelease = fields[12].text == 'true';
       openAdminPort = fields[9].text == 'true';
       openAdminPortManuallyEdited = true;
     }
     final previous = widget.previous;
     if (previous != null && initial == null) {
       fields[11].text = previous.releasePublicKey ?? '';
+      verifyRelease = previous.verifyRelease;
       fields[0].text = previous.label;
       fields[1].text = previous.origin.toString();
       fields[2].text = previous.sshHost ?? previous.origin.host;
@@ -233,6 +235,7 @@ class _EnrollmentDialogState extends State<EnrollmentDialog> {
   bool openAdminPort = false;
   bool openAdminPortManuallyEdited = false;
   bool useKey = false;
+  bool verifyRelease = false;
   bool showPassword = false;
   bool showKeyPassphrase = false;
   bool pickingKey = false;
@@ -250,6 +253,7 @@ class _EnrollmentDialogState extends State<EnrollmentDialog> {
     fields[1].text = normalizeHttpsAddress(fields[1].text);
     final result = fields.map((c) => c.text).toList();
     result[9] = openAdminPort.toString();
+    result[12] = verifyRelease.toString();
     final callback = widget.onContinue;
     if (callback == null) {
       Navigator.pop(context, result);
@@ -351,7 +355,7 @@ class _EnrollmentDialogState extends State<EnrollmentDialog> {
     final name = publicKey ? publicKeyFileName : keyFileName;
     final size = publicKey ? publicKeyFileSize : keyFileSize;
     final error = publicKey ? publicKeyError : keyFileError;
-    final label = publicKey ? 'Release signing public key' : 'SSH private key';
+    final label = publicKey ? 'Release signing public key (optional)' : 'SSH private key';
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       if (name == null)
         field(index, label, lines: 4,
@@ -539,6 +543,19 @@ class _EnrollmentDialogState extends State<EnrollmentDialog> {
             icon: const Icon(Icons.auto_fix_high),
             label: const Text('Reset to SSH host + default port (8083)'),
           ),
+        ),
+        ExpansionTile(
+          title: const Text('Advanced settings'),
+          initiallyExpanded: verifyRelease,
+          children: [
+            SwitchListTile(
+              title: const Text('Verify release signature'),
+              subtitle: const Text('Require a valid signature for installation and server updates.'),
+              value: verifyRelease,
+              onChanged: (value) => setState(() => verifyRelease = value),
+            ),
+            if (verifyRelease) keyInput(publicKey: true),
+          ],
         ),
         const SizedBox(height: 12),
           ],
@@ -927,7 +944,14 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           'Enter a server name.',
         );
       }
-      final customKey = values[11].trim();
+      final verifyRelease = values[12] == 'true';
+      final customKey = verifyRelease ? values[11].trim() : '';
+      if (verifyRelease && customKey.isNotEmpty) {
+        final digest = releaseKeyFingerprint(customKey);
+        final accepted = await confirm(context, 'Verify release signing key',
+          'SHA-256: $digest\n\nCompare with your trusted public key before continuing.');
+        if (!accepted || !mounted) return false;
+      }
       final host = values[2].trim();
       final sshPort = int.tryParse(values[3]) ?? 0;
       final fingerprint = await discoverSSHHostKey(
@@ -982,6 +1006,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         release: install ? 'latest' : '',
         installerSHA256: '',
         releasePublicKey: customKey,
+        verifyRelease: verifyRelease,
         progress: (value) {
           progress(value);
           if (mounted) setState(() => onboarding = value);
