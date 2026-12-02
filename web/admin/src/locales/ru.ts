@@ -103,6 +103,8 @@ export default {
   "older_events": "Более ранние события",
   "administrator_devices": "Устройства администраторов",
   "refresh": "Обновить данные",
+  "show_revoked_devices": "Показывать отозванные устройства",
+  "no_active_devices": "Нет активных устройств.",
   "no_enrolled_devices": "Нет зарегистрированных устройств.",
   "server_update": "Обновление сервера",
   "installed": "Установлено",

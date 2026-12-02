@@ -2803,6 +2803,10 @@ class ManagementPage extends StatefulWidget {
 }
 
 class _ManagementPageState extends State<ManagementPage> {
+  bool showRevokedDevices = false;
+  List<Json> get visibleDevices => objects(data, 'devices')
+      .where((device) => showRevokedDevices || device['revoked'] != true)
+      .toList();
   Json data = {};
   String? error;
   bool busy = true;
@@ -3043,7 +3047,16 @@ class _ManagementPageState extends State<ManagementPage> {
             child: const Text('Refresh'),
           ),
           if (widget.section == 'devices') ...[
-            for (final device in objects(data, 'devices'))
+            CheckboxListTile(
+              title: const Text('Show revoked devices'),
+              value: showRevokedDevices,
+              onChanged: (value) => setState(() => showRevokedDevices = value ?? false),
+              controlAffinity: ListTileControlAffinity.leading,
+              contentPadding: EdgeInsets.zero,
+            ),
+            if (!busy && error == null && visibleDevices.isEmpty)
+              Text(showRevokedDevices ? 'No enrolled devices.' : 'No active devices.'),
+            for (final device in visibleDevices)
               ListTile(
                 title: Text(device['name'] as String),
                 subtitle: Text('${device['id']}\n${formatMobileDate(device['created_at'])}'),

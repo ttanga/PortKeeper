@@ -103,6 +103,8 @@ export default {
   "older_events": "Older events",
   "administrator_devices": "Administrator devices",
   "refresh": "Refresh",
+  "show_revoked_devices": "Show revoked devices",
+  "no_active_devices": "No active devices.",
   "no_enrolled_devices": "No enrolled devices.",
   "server_update": "Server update",
   "installed": "Installed",

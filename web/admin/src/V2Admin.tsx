@@ -278,6 +278,8 @@ type Update = { phase: string; installed: string; available?: string; message?: 
 export function ServerAdmin({ api, section = "server" }: { api: API; section?: "server" | "devices" | "history" }) {
   useLanguage();
   const [devices, setDevices] = useState<Device[]>([]);
+  const [showRevokedDevices, setShowRevokedDevices] = useState(false);
+  const visibleDevices = devices.filter(device => showRevokedDevices || !device.revoked);
   const [capabilities, setCapabilities] = useState<string[]>([]);
   const [update, setUpdate] = useState<Update>();
   const [history, setHistory] = useState<Update[]>([]);
@@ -363,8 +365,9 @@ export function ServerAdmin({ api, section = "server" }: { api: API; section?: "
 
     </section>}
     {section === "history" && <section className="server-block"><h3>{t("update_history_last_10")}</h3>      {history.length > 0 && <><div className="table-scroll"><table className="data-table"><thead><tr><th>{t("version")}</th><th>{t("time")}</th></tr></thead><tbody>{[...history].reverse().filter(entry => entry.phase === "succeeded").slice(0, 10).map((entry, i) => <tr key={i}><td>{entry.installed}</td><td>{entry.time ? formatDate(entry.time) : "—"}</td></tr>)}</tbody></table></div></>}</section>}
-    {section === "devices" && <section className="server-block"><h3>{t("administrator_devices")}</h3>    {devices.length === 0 && <p className="muted">{t("no_enrolled_devices")}</p>}
-    <div className="table-scroll"><table className="data-table"><thead><tr><th>{t("name")}</th><th>{t("time")}</th><th>{t("actions")}</th></tr></thead><tbody>{devices.map(device => <tr key={device.id}>
+    {section === "devices" && <section className="server-block"><h3>{t("administrator_devices")}</h3>    <label><input type="checkbox" checked={showRevokedDevices} onChange={e => setShowRevokedDevices(e.target.checked)} /> {t("show_revoked_devices")}</label>
+    {visibleDevices.length === 0 && <p className="muted">{t(showRevokedDevices ? "no_enrolled_devices" : "no_active_devices")}</p>}
+    <div className="table-scroll"><table className="data-table"><thead><tr><th>{t("name")}</th><th>{t("time")}</th><th>{t("actions")}</th></tr></thead><tbody>{visibleDevices.map(device => <tr key={device.id}>
       <td><strong>{device.name}</strong><details><summary>ID</summary><code>{device.id}</code></details></td><td>{formatDate(device.created_at)}</td><td className="device-actions">{device.revoked ? "· " + t("revoked") :
         <><button className="secondary compact" disabled={busy} onClick={() => { const name = window.prompt(t("device_name"), device.name)?.trim(); if (name && name !== device.name) void run(async () => { await api(v2 + "/devices/" + device.id, { method: "PUT", body: JSON.stringify({ name }) }); await refresh(); }); }}>{t("rename_device")}</button><button className="secondary compact danger-text" disabled={busy} onClick={() => {
           if (window.confirm(t("revoke_this_device_s_signed_api_access"))) void run(async () => {
