@@ -13,4 +13,4 @@ PrivateTmp=true
 ProtectHome=true
 NoNewPrivileges=true
 ProtectSystem=strict
-ReadWritePaths=/var/lib/portkeeper-update /var/lib/portkeeper -/app/golang/PortKeeper -/apps/golang/PortKeeper /run/lock
+ReadWritePaths=/etc/portkeeper /var/lib/portkeeper-update /var/lib/portkeeper -/app/golang/PortKeeper -/apps/golang/PortKeeper /run/lock
