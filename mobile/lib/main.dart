@@ -1174,7 +1174,15 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             ),
           IconButton(
             tooltip: 'Settings',
-            icon: const Icon(Icons.settings_outlined),
+            icon: widget.mobileUpdates == null
+                ? const Icon(Icons.settings_outlined)
+                : AnimatedBuilder(
+                    animation: widget.mobileUpdates!,
+                    builder: (context, _) => MobileUpdateIcon(
+                      icon: Icons.settings_outlined,
+                      available: widget.mobileUpdates!.availableVersion != null,
+                    ),
+                  ),
             onPressed: () => Navigator.push<void>(context, MaterialPageRoute(builder: (_) => AppSettings(dark: widget.dark, updates: widget.mobileUpdates))),
           ),
         ],
@@ -3187,6 +3195,33 @@ class PortKeeperLogoPainter extends CustomPainter {
   bool shouldRepaint(covariant PortKeeperLogoPainter oldDelegate) => false;
 }
 
+class MobileUpdateIcon extends StatelessWidget {
+  const MobileUpdateIcon({super.key, required this.icon, required this.available});
+  final IconData icon;
+  final bool available;
+
+  @override
+  Widget build(BuildContext context) => Stack(
+    clipBehavior: Clip.none,
+    children: [
+      Icon(icon),
+      if (available)
+        const Positioned(
+          right: -5,
+          top: -5,
+          child: Semantics(
+            label: 'Update available',
+            child: CircleAvatar(
+              radius: 8,
+              backgroundColor: Color(0xffd32f2f),
+              child: Icon(Icons.arrow_upward, size: 12, color: Color(0xffffffff)),
+            ),
+          ),
+        ),
+    ],
+  );
+}
+
 class MobileUpdateCheck extends ChangeNotifier {
   late final version = native.invokeMethod<String>('appVersion');
   bool checking = false;
@@ -3198,6 +3233,7 @@ class MobileUpdateCheck extends ChangeNotifier {
   @override
   void dispose() { _disposed = true; super.dispose(); }
   String? updateStatus;
+  bool _cacheLoaded = false;
 
   Future<void> checkUpdates() async {
     if (_disposed || checking || installing) return;
@@ -3221,6 +3257,17 @@ class MobileUpdateCheck extends ChangeNotifier {
         return 0;
       }
       parts(installed);
+      if (!_cacheLoaded) {
+        _cacheLoaded = true;
+        try {
+          final cached = await native.invokeMethod<String>('loadMobileAvailableVersion');
+          if (!_disposed && cached != null && pattern.hasMatch(cached) && compare(cached, installed) > 0) {
+            availableVersion = cached;
+            updateStatus = 'Update available: ' + cached;
+            notifyListeners();
+          }
+        } catch (_) { /* Discovery can proceed without cached data. */ }
+      }
       String? latest;
       for (var page = 1; ; page++) {
         final uri = Uri.https('api.github.com', '/repos/ttanga/PortKeeper/releases', {'per_page': '100', 'page': page.toString()});
@@ -3244,7 +3291,12 @@ class MobileUpdateCheck extends ChangeNotifier {
         if (page >= 100) throw StateError('Too many release pages');
       }
       final found = latest;
-      if (!_disposed) availableVersion = found != null && compare(found, installed) > 0 ? found : null;
+      if (!_disposed) {
+        availableVersion = found != null && compare(found, installed) > 0 ? found : null;
+        try {
+          await native.invokeMethod<bool>('saveMobileAvailableVersion', {'version': availableVersion});
+        } catch (_) { /* Keep the current discovery result in memory. */ }
+      }
       if (!_disposed) updateStatus = found == null ? 'No mobile releases published' : compare(found, installed) > 0 ? 'Update available: ' + found : 'You are up to date';
     } catch (e) {
       if (!_disposed) updateStatus = 'Check failed: ' + displayError(e);
@@ -3387,7 +3439,7 @@ class _AppSettingsState extends State<AppSettings> {
       AnimatedBuilder(
         animation: updates,
         builder: (context, _) => ListTile(
-          leading: const Icon(Icons.refresh),
+          leading: MobileUpdateIcon(icon: Icons.refresh, available: updates.availableVersion != null),
           title: Text(updates.checking ? 'Checking for updates…' : 'Check for updates'),
           subtitle: updates.updateStatus == null ? null : Text(updates.updateStatus!),
           trailing: updates.checking ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2)) : null,
