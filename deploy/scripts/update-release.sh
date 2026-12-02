@@ -264,6 +264,18 @@ finish() {
 }
 trap finish EXIT
 [[ -n "$installed" ]]
+policy=/etc/portkeeper/verify-release
+trust=/etc/portkeeper/release-trust.pem
+verify_release=0
+if [[ -e "$policy" || -L "$policy" ]]; then
+  [[ -f "$policy" && ! -L "$policy" && $(stat -c '%u:%a' "$policy") == 0:600 ]]
+  verify_release=$(cat "$policy")
+  [[ "$verify_release" == 0 || "$verify_release" == 1 ]]
+fi
+if [[ "$verify_release" == 1 ]]; then
+  [[ -f "$trust" && ! -L "$trust" && $(stat -c %u "$trust") == 0 ]]
+  (( (8#$(stat -c %a "$trust") & 022) == 0 ))
+fi
 scratch=$(mktemp -d "$job/download.XXXXXXXX")
 trap 'exit 1' TERM INT
 tag_url=$(request -o /dev/null -w '%{url_effective}' "$base/latest")
@@ -275,6 +287,10 @@ if [[ ! $available =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
 fi
 download=$base/download/$available
 request "$download/checksums.txt" --max-filesize 32768 -o "$scratch/checksums.txt"
+if [[ "$verify_release" == 1 ]]; then
+  request "$download/checksums.txt.sig" --max-filesize 8192 -o "$scratch/checksums.txt.sig"
+  openssl dgst -sha256 -verify "$trust" -signature "$scratch/checksums.txt.sig" "$scratch/checksums.txt" >/dev/null
+fi
 # Check version and checksum; signature enforcement disabled.
 grep -Fxq "# version $available" "$scratch/checksums.txt"
 hash=$(awk -v asset="$asset" '$2 == asset {print $1}' "$scratch/checksums.txt")
