@@ -2740,8 +2740,14 @@ class _ManagementPageState extends State<ManagementPage> {
         if (accepted != true || !mounted) return;
         verify = selected;
       } catch (e) {
-        if (mounted) setState(() => error = displayError(e));
-        return;
+        if (e is PortKeeperError && e.status == 404 && e.code == 'unknown_endpoint') {
+          if (!mounted) return;
+          final accepted = await confirm(context, 'Update older server?', 'This server uses its existing release verification policy. Update it first to enable signature settings. The service may restart.');
+          if (!accepted || !mounted) return;
+        } else {
+          if (mounted) setState(() => error = displayError(e));
+          return;
+        }
       }
     }
     if (!mounted) return;
@@ -2753,7 +2759,7 @@ class _ManagementPageState extends State<ManagementPage> {
     });
     try {
       try {
-        await widget.api.call('POST', apply ? 'update/start' : 'update/check', body: apply ? {'verify_signature': verify} : null);
+        await widget.api.call('POST', apply ? 'update/start' : 'update/check', body: apply && verify != null ? {'verify_signature': verify} : null);
       } catch (e) {
         if (!apply ||
             (e is! SocketException &&
