@@ -2315,7 +2315,7 @@ class _RegistryPageState extends State<RegistryPage> {
     if (action != 'save' &&
         !await confirm(
           context,
-          action == 'rotate' ? 'Rotate secret?' : 'Revoke automation client?',
+          action == 'rotate' ? 'Rotate secret for ${client?['name']}?' : 'Revoke ${client?['name']}?',
           action == 'rotate'
               ? 'The current secret will stop working immediately. All scripts and curl configurations using it must be updated with the new secret. Existing temporary IP grants remain valid until expiry.'
               : 'This client will lose authorization immediately. Existing temporary IP grants remain valid until expiry.',
@@ -2522,12 +2522,12 @@ class CredentialDialog extends StatefulWidget {
 
 class _CredentialDialogState extends State<CredentialDialog> {
   String? port;
+  String mode = 'credentials';
   String? failure;
 
   Future<void> share(String config) async {
     try {
-      if (await native.invokeMethod<bool>('shareCurlFile', {'text': config}) !=
-          true) {
+      if (await native.invokeMethod<bool>('shareCurlFile', {'text': config}) != true) {
         throw StateError('Share failed.');
       }
     } catch (e) {
@@ -2535,64 +2535,86 @@ class _CredentialDialogState extends State<CredentialDialog> {
     }
   }
 
+  Future<void> copy(String value) async {
+    try {
+      await Clipboard.setData(ClipboardData(text: value));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Copied')));
+    } catch (e) {
+      if (mounted) setState(() => failure = displayError(e));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final options = widget.ports
-        .where(
-          (item) => (widget.client['ports'] as List).contains(item['port_id']),
-        )
-        .toList();
+    final options = widget.ports.where(
+      (item) => (widget.client['ports'] as List).contains(item['port_id']),
+    ).toList();
     final target = port ?? options.firstOrNull?['port_id'];
     final origin = Uri.tryParse(widget.publicOrigin);
-    final url = target != null && origin != null && origin.scheme == 'https'
-        ? origin.replace(path: '/api/v2/automation/grant/$target')
+    String? urlFor(Object? id) => id != null && origin != null && origin.scheme == 'https' && origin.host.isNotEmpty
+        ? origin.replace(path: '/api/v2/automation/grant/$id').toString()
         : null;
+    final url = urlFor(target);
     final credential = '${widget.client['id']}:${widget.secret}';
-    final config =
-        'digest\nrequest = "POST"\nuser = "$credential"\nurl = "$url"\n';
+    final credentials = 'digest\nrequest = "POST"\nuser = "$credential"\n';
+    final urls = options.map((p) => urlFor(p['port_id'])).whereType<String>().toSet();
+    final content = switch (mode) {
+      'all' => urls.isEmpty ? '' : credentials + urls.map((u) => 'url = "$u"\n').join(),
+      'port' => url == null ? '' : credentials + 'url = "$url"\n',
+      'command' => url == null ? '' : 'curl --digest --request POST --user "$credential" "$url"',
+      _ => credentials,
+    };
     return AlertDialog(
-      title: const Text('Save the one-time secret'),
+      title: Text('Save secret · ${widget.client['name']}'),
       scrollable: true,
       content: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'Store the secret and generated curl config securely. Closing this dialog hides the secret.',
-          ),
-          SelectableText(credential),
+          const Text('Shown once. Protect exported files like a password.'),
+          const SizedBox(height: 12),
           DropdownButton<String>(
             isExpanded: true,
-            value: target as String?,
-            items: [
-              for (final p in options)
-                DropdownMenuItem(
-                  value: p['port_id'] as String,
-                  child: Text('TCP ${p['port']}'),
-                ),
+            value: mode,
+            items: const [
+              DropdownMenuItem(value: 'credentials', child: Text('Credentials only')),
+              DropdownMenuItem(value: 'all', child: Text('All allowed ports')),
+              DropdownMenuItem(value: 'port', child: Text('Single port')),
+              DropdownMenuItem(value: 'command', child: Text('curl command')),
             ],
-            onChanged: (value) => setState(() => port = value),
+            onChanged: (value) => setState(() => mode = value ?? 'credentials'),
           ),
-          if (url == null)
-            const Text(
-              'Choose an assigned port and configure an HTTPS public API origin.',
+          if (mode != 'all')
+            DropdownButton<String>(
+              isExpanded: true,
+              value: target as String?,
+              hint: const Text('Choose port'),
+              items: [
+                for (final p in options)
+                  DropdownMenuItem(value: p['port_id'] as String, child: Text('TCP ${p['port']} · ${p['service_name'] ?? ''}', overflow: TextOverflow.ellipsis)),
+              ],
+              onChanged: (value) => setState(() => port = value),
             ),
-          if (url != null) ...[
-            SelectableText(
-              'curl --digest --request POST --user "$credential" "$url"',
+          if (content.isEmpty)
+            const Text('Choose an assigned port and configure an HTTPS public API origin.')
+          else
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 160),
+              child: SingleChildScrollView(child: SelectableText(content)),
             ),
-            TextButton(
-              onPressed: () => share(config),
-              child: const Text('Share curl configuration'),
-            ),
-          ],
+          Wrap(spacing: 8, children: [
+            TextButton.icon(onPressed: content.isEmpty ? null : () => copy(content), icon: const Icon(Icons.copy), label: const Text('Copy')),
+            if (mode != 'command')
+              TextButton.icon(onPressed: content.isEmpty ? null : () => share(content), icon: const Icon(Icons.share), label: const Text('Save / share file')),
+            if (url != null && mode != 'all')
+              TextButton(onPressed: () => copy(url), child: const Text('Copy URL')),
+          ]),
+          if (mode != 'command' && content.isNotEmpty)
+            SelectableText('chmod 600 ~/portkeeper.curl\ncurl --config ~/portkeeper.curl${mode == 'credentials' ? ' "${url ?? 'HTTPS_URL'}"' : ''}'),
           if (failure != null) Text(failure!),
         ],
       ),
       actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Done'),
-        ),
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Done')),
       ],
     );
   }
