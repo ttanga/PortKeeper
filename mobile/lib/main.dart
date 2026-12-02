@@ -1960,6 +1960,10 @@ class _ServerViewState extends State<ServerView> {
                     ? 'Update ${info['update']['available']} available' : 'Version and software updates',
                   () => openManagement('update')),
             ]),
+            adminGroup('CONFIGURATION', [
+              adminItem(Icons.upload_file, 'Export configuration', 'Export to JSON', () => transfer('export')),
+              adminItem(Icons.download, 'Import configuration', 'Import from JSON', () => transfer('import')),
+            ]),
             adminGroup('SECURITY & ACCESS', [
               adminItem(Icons.people_outline, 'Automation clients', 'Clients and port permissions', () async {
                 await Navigator.push(context, MaterialPageRoute<void>(
@@ -1973,10 +1977,6 @@ class _ServerViewState extends State<ServerView> {
               if ((info['capabilities'] as List? ?? []).contains('updater'))
                 adminItem(Icons.verified_user_outlined, 'Release signature verification', 'Default update verification and public key', releasePolicy),
               adminItem(Icons.lock_outline, 'TLS certificates', widget.profile.pendingCertificate != null ? 'Pending confirmation · tap to retry' : 'Certificate and private key paths', tlsCertificates),
-            ]),
-            adminGroup('CONFIGURATION', [
-              adminItem(Icons.upload_file, 'Export configuration', 'Export to JSON', () => transfer('export')),
-              adminItem(Icons.download, 'Import configuration', 'Import from JSON', () => transfer('import')),
             ]),
           ],
           if (!widget.advanced && sorted.isEmpty && error == null)
