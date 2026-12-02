@@ -24,7 +24,31 @@ case "$(uname -m)" in
   aarch64|arm64) arch=arm64 ;;
   *) echo "Unsupported architecture." >&2; exit 1 ;;
 esac
-# Release signature enforcement disabled.
+policy=/etc/portkeeper/verify-release
+trust=/etc/portkeeper/release-trust.pem
+verify_release=0
+if [[ -e "$policy" || -L "$policy" ]]; then
+  [[ -f "$policy" && ! -L "$policy" && $(stat -c '%u:%a' "$policy") == 0:600 ]]
+  verify_release=$(cat "$policy")
+  [[ "$verify_release" == 0 || "$verify_release" == 1 ]]
+fi
+verify_release=${PORTKEEPER_VERIFY_RELEASE:-$verify_release}
+[[ "$verify_release" == 0 || "$verify_release" == 1 ]]
+source_dir=$PWD
+verify_key=$trust
+if [[ "$verify_release" == 1 ]]; then
+  if [[ "${PORTKEEPER_PREFETCHED:-0}" == 1 ]]; then
+    verify_key=$source_dir/trusted.pem
+  fi
+  [[ -f "$verify_key" && ! -L "$verify_key" && $(stat -c %u "$verify_key") == 0 ]]
+  (( (8#$(stat -c %a "$verify_key") & 022) == 0 ))
+  openssl pkey -pubin -in "$verify_key" -noout
+  if [[ -e "$trust" || -L "$trust" ]]; then
+    [[ -f "$trust" && ! -L "$trust" && $(stat -c %u "$trust") == 0 ]]
+    (( (8#$(stat -c %a "$trust") & 022) == 0 ))
+    cmp -s "$verify_key" "$trust" || { echo "Existing release trust differs; migrate it explicitly." >&2; exit 1; }
+  fi
+fi
 # Install firewall tooling when absent; these are runtime requirements,
 # so a fresh server must not need manual preparation before enrollment.
 missing_firewall=()
@@ -89,6 +113,7 @@ if [[ "$mode" == migrate ]] && systemctl is-active --quiet portkeeper &&
   [[ "$(cat /etc/portkeeper/install-root)" == "$app" ]]; then
   reuse=1
 fi
+if [[ "$verify_release" == 1 ]]; then reuse=0; fi
 if (( reuse )); then
   progress "PortKeeper $release_tag is already installed and healthy; skipping archive download and reinstall"
 else
@@ -132,6 +157,15 @@ if [[ "${PORTKEEPER_PREFETCHED:-0}" == 1 ]]; then
   cp -- "$source_dir/checksums.txt" .
 else
   download "$base/checksums.txt" --max-filesize 32768 -o checksums.txt
+fi
+if [[ "$verify_release" == 1 ]]; then
+  progress "Verifying release signature"
+  if [[ "${PORTKEEPER_PREFETCHED:-0}" == 1 ]]; then
+    cp -- "$source_dir/checksums.txt.sig" .
+  else
+    download "$base/checksums.txt.sig" --max-filesize 8192 -o checksums.txt.sig
+  fi
+  openssl dgst -sha256 -verify "$verify_key" -signature checksums.txt.sig checksums.txt
 fi
 grep -Fxq "# version $release_tag" checksums.txt
 hash=$(awk -v asset="$asset" '$2 == asset {print $1}' checksums.txt)
@@ -330,6 +364,13 @@ fi
 printf 'PK_CLI:%s -config %s\n' "$app/portkeeper" "$config"
 printf 'PK_RESULT:%s\n' "$bootstrap_info"
 progress "HTTPS is ready; returning the public certificate"
+if [[ "$verify_release" == 1 && ! -e "$trust" ]]; then
+  install -o root -g root -m 0644 "$verify_key" "$trust"
+fi
+policy_tmp=$(mktemp /etc/portkeeper/.verify-release.XXXXXXXX)
+printf '%s\n' "$verify_release" > "$policy_tmp"
+chmod 0600 "$policy_tmp"
+mv -fT "$policy_tmp" "$policy"
 systemctl enable --now portkeeper-update.path portkeeper-update.timer
 progress "Server installation and HTTPS bootstrap completed"
 echo "Installed PortKeeper $release_tag. Configuration: $config"
