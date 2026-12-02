@@ -95,10 +95,10 @@ import UIKit
   private func deviceModelName() -> String {
     var info = utsname()
     uname(&info)
-    let identifier = ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] ??
-      withUnsafeBytes(of: &info.machine) { bytes in
-        String(decoding: bytes.prefix(while: { $0 != 0 }), as: UTF8.self)
-      }
+    let machineIdentifier: String = withUnsafeBytes(of: &info.machine) { bytes in
+      String(decoding: bytes.prefix(while: { $0 != 0 }), as: UTF8.self)
+    }
+    let identifier: String = ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] ?? machineIdentifier
     let models: [String: String] = [
       "iPhone10,1": "iPhone 8", "iPhone10,4": "iPhone 8",
       "iPhone10,2": "iPhone 8 Plus", "iPhone10,5": "iPhone 8 Plus",
