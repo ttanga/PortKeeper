@@ -49,6 +49,32 @@ function newGuid() {
   return hex.toUpperCase();
 }
 
+function ChangePassword({ onChanged }: { onChanged: () => void }) {
+  const [current, setCurrent] = useState("");
+  const [next, setNext] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (next !== confirm) { setError(t("passwords_do_not_match")); return; }
+    setBusy(true); setError("");
+    try {
+      await api("/api/password", { method: "POST", body: JSON.stringify({ current_password: current, new_password: next }) });
+      setCurrent(""); setNext(""); setConfirm(""); onChanged();
+    } catch (e) { setError(String(e)); }
+    finally { setBusy(false); }
+  }
+  return <section className="panel"><h2>{t("change_admin_password")}</h2>
+    <p className="muted">{t("password_change_help")}</p>
+    <form onSubmit={submit}><div className="form-grid">
+      <label>{t("current_password")}<input type="password" autoComplete="current-password" required value={current} onChange={e => setCurrent(e.target.value)} disabled={busy} /></label>
+      <label>{t("new_password")}<input type="password" autoComplete="new-password" required minLength={12} maxLength={1024} value={next} onChange={e => setNext(e.target.value)} disabled={busy} /></label>
+      <label>{t("confirm_new_password")}<input type="password" autoComplete="new-password" required value={confirm} onChange={e => setConfirm(e.target.value)} disabled={busy} /></label>
+    </div>{error && <p role="alert" className="error">{error}</p>}<div className="footer-actions"><button disabled={busy}>{t("change_admin_password")}</button></div></form>
+  </section>;
+}
+
 export default function App() {
   useLanguage();
   const [authenticated, setAuthenticated] = useState(false);
@@ -288,6 +314,7 @@ export default function App() {
       <form className="login panel" onSubmit={login}>
         <div className="brand"><span className="brand-icon">P</span><div><b>PortKeeper</b><small>{t("administration")}</small></div></div>
         <h1>{t("sign_in")}</h1>
+        {message && <p className="success">{message}</p>}
         <label>{t("username")}<input value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" required /></label>
         <label>{t("password")}<input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required /></label>
         {error && <p className="error">{error}</p>}
@@ -325,6 +352,7 @@ export default function App() {
               <input ref={importInput} className="hidden-file" type="file" accept=".json,application/json" aria-label={t("portkeeper_import_file")} onChange={e => { const file = e.target.files?.[0]; if (file) void importSettings(file); }} />
             </div>
           </section>}
+          {page === "settings" && <ChangePassword onChanged={() => { setAuthenticated(false); setConfig(null); setAccessStatus(null); setPassword(""); setError(""); setMessage(t("password_changed_sign_in")); }} />}
           {page === "settings" && <section className="panel">
           <div className="section-title"><div><h2>{t("general_settings")}</h2><p className="muted">{t("api_settings_and_rate_limits")}</p></div></div>
           <div className="form-grid general-settings-grid">

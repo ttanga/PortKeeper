@@ -1,4 +1,11 @@
 export default {
+  "change_admin_password": "Сменить пароль администратора",
+  "current_password": "Текущий пароль",
+  "new_password": "Новый пароль",
+  "confirm_new_password": "Подтвердите новый пароль",
+  "passwords_do_not_match": "Пароли не совпадают.",
+  "password_change_help": "Не менее 12 символов. Все браузерные сессии будут завершены.",
+  "password_changed_sign_in": "Пароль изменён. Войдите с новым паролем.",
   "administration": "Администрирование",
   "sign_in": "Вход в админку",
   "username": "Логин",

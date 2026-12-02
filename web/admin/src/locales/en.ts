@@ -1,4 +1,11 @@
 export default {
+  "change_admin_password": "Change administrator password",
+  "current_password": "Current password",
+  "new_password": "New password",
+  "confirm_new_password": "Confirm new password",
+  "passwords_do_not_match": "Passwords do not match.",
+  "password_change_help": "Use at least 12 characters. All browser sessions will be signed out.",
+  "password_changed_sign_in": "Password changed. Sign in with your new password.",
   "administration": "Administration",
   "sign_in": "Sign in",
   "username": "Username",

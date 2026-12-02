@@ -197,7 +197,9 @@ func newAdminHandler(configPath string, service *Server, credentialsPath string)
 
 	controller := &adminController{configPath: configPath, service: service}
 	sessions := &adminSessions{entries: make(map[string]time.Time)}
+	var passwordMu sync.Mutex
 	loginLimiter := NewRateLimiter(5, time.Minute)
+	passwordLimiter := NewRateLimiter(5, time.Minute)
 	failures := newLoginFailures()
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/login", func(w http.ResponseWriter, r *http.Request) {
@@ -231,6 +233,8 @@ func newAdminHandler(configPath string, service *Server, credentialsPath string)
 			http.Error(w, "invalid request", http.StatusBadRequest)
 			return
 		}
+		passwordMu.Lock()
+		defer passwordMu.Unlock()
 		candidate := derivePassword([]byte(input.Password), salt, passwordIterations)
 		if subtle.ConstantTimeCompare(candidate, hash) != 1 || subtle.ConstantTimeCompare([]byte(input.Username), []byte(creds.Username)) != 1 {
 			failures.record(ip.String(), time.Now())
@@ -246,6 +250,59 @@ func newAdminHandler(configPath string, service *Server, credentialsPath string)
 		sessions.add(token, expires)
 		http.SetCookie(w, &http.Cookie{Name: adminCookieName, Value: token, Path: "/", HttpOnly: true, Secure: r.TLS != nil, SameSite: http.SameSiteStrictMode, Expires: expires, MaxAge: int(sessionLifetime.Seconds())})
 		writeAdminJSON(w, http.StatusOK, map[string]bool{"authenticated": true})
+	})
+	mux.HandleFunc("/api/password", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.TLS == nil || !validBrowserMutation(r) {
+			http.Error(w, "secure browser request required", http.StatusForbidden)
+			return
+		}
+		passwordMu.Lock()
+		defer passwordMu.Unlock()
+		if !authenticated(r, creds.Username, secret, sessions) {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		ip, err := service.clientIP(r)
+		if err != nil {
+			http.Error(w, "invalid remote address", http.StatusBadRequest)
+			return
+		}
+		if allowed, retry := passwordLimiter.Allow(ip.String(), time.Now()); !allowed {
+			w.Header().Set("Retry-After", strconv.Itoa(retryAfterSeconds(retry)))
+			http.Error(w, "too many password change attempts", http.StatusTooManyRequests)
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
+		var input struct {
+			Current string `json:"current_password"`
+			New string `json:"new_password"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&input); err != nil || len(input.New) < 12 || len(input.New) > 1024 {
+			http.Error(w, "new password must be 12 to 1024 bytes", http.StatusBadRequest)
+			return
+		}
+		if subtle.ConstantTimeCompare(derivePassword([]byte(input.Current), salt, passwordIterations), hash) != 1 {
+			http.Error(w, "incorrect current password", http.StatusForbidden)
+			return
+		}
+		newSalt := make([]byte, 16)
+		if _, err := rand.Read(newSalt); err != nil {
+			http.Error(w, "password change failed", http.StatusInternalServerError)
+			return
+		}
+		newHash := derivePassword([]byte(input.New), newSalt, passwordIterations)
+		next := adminCredentials{Username: creds.Username, Salt: hex.EncodeToString(newSalt), PasswordHash: hex.EncodeToString(newHash), SessionSecret: creds.SessionSecret}
+		data, err := json.MarshalIndent(next, "", "  ")
+		if err != nil || atomicWrite(credentialsPath, data, 0600) != nil {
+			http.Error(w, "password change failed", http.StatusInternalServerError)
+			return
+		}
+		salt, hash = newSalt, newHash
+		sessions.mu.Lock()
+		clear(sessions.entries)
+		sessions.mu.Unlock()
+		http.SetCookie(w, &http.Cookie{Name: adminCookieName, Value: "", Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteStrictMode, MaxAge: -1, Expires: time.Unix(1, 0)})
+		writeAdminJSON(w, http.StatusOK, map[string]bool{"changed": true})
 	})
 	mux.HandleFunc("/api/session", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
