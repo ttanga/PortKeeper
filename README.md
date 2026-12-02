@@ -535,3 +535,14 @@ Login requests are limited to five per IP per sliding minute. Five invalid crede
 ## Mobile v2 development
 
 See [Mobile v2 operations](docs/mobile-v2/OPERATIONS.md) for enrollment, signing, migration and isolated acceptance steps, [API v2](docs/mobile-v2/API_V2.md) for protocol details, and [progress](docs/mobile-v2/PROGRESS.md) for implementation evidence and remaining release gates.
+
+### Release signing secrets
+
+Run locally with authenticated GitHub CLI (`gh auth login`), OpenSSL, Python 3 (server), and JDK keytool (Android):
+
+```bash
+bash scripts/signing/server.sh
+bash scripts/signing/android.sh
+```
+
+Both scripts check repository Actions secrets and require typing OVERWRITE if any target exists. They reuse local keys rather than overwrite them. Optional first argument selects the local key directory. Android defaults to ~/.portkeeper-signing; server defaults to ~/.portkeeper-signing/server. Keep private keys and passwords outside Git and back them up securely. Server generation stops before uploading if the public key differs from deploy/release-trust.pem or the embedded mobile enrollment key. Rotation requires a coordinated trust migration on existing VPS installations and mobile clients; do not replace the production key casually. Android rotation prevents in-place updates of existing installations. GitHub secret writes are not transactional; if a write fails, rerun with the same local key files.
