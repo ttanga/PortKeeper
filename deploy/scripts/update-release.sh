@@ -230,7 +230,8 @@ if [[ ! -e "$incoming" && ! -L "$incoming" ]]; then
 else
 # Leave the public request present during phase setup so concurrent submissions
 # see either one queued request or an active operation.
-updater_status checking 'Fetching and verifying the stable release manifest.'
+available=$previous_available
+updater_status queued 'Processing updater request.'
 mv -fT -- "$incoming" "$job/request"
 if [[ -L "$job/request" || ! -f "$job/request" ]] || [[ $(stat -c '%s' "$job/request") -gt 24000 ]]; then
   updater_status failed 'Malformed update request.'
@@ -287,7 +288,14 @@ if [[ "$intent" =~ ^policy\ (true|false)\ ([A-Za-z0-9+/=]*)$ ]]; then
   encoded=${BASH_REMATCH[2]}
   available=$previous_available
   keytmp=$(mktemp "$job/key.XXXXXXXX")
-  trap 'rm -f "$keytmp"' EXIT
+  policy_finish() {
+    local rc=$?
+    rm -f -- "$keytmp" || true
+    if (( rc != 0 )); then
+      updater_status failed "Release policy could not be saved (exit $rc). See updater journal." || true
+    fi
+  }
+  trap policy_finish EXIT
   if [[ -n "$encoded" ]]; then
     if ! printf '%s' "$encoded" | base64 -d > "$keytmp" || ! openssl pkey -pubin -in "$keytmp" -noout; then
       updater_status failed 'Invalid release public key.'
@@ -306,9 +314,14 @@ if [[ "$intent" =~ ^policy\ (true|false)\ ([A-Za-z0-9+/=]*)$ ]]; then
   mv -fT /etc/portkeeper/.verify-release.new /etc/portkeeper/verify-release
   publish_policy
   echo "PortKeeper release policy changed: $enabled"
-  updater_status current 'Release verification policy saved.'
+  if [[ -n "$available" && "$available" != "$installed" && "$(printf '%s\n' "$installed" "$available" | sort -V | tail -1)" == "$available" ]]; then
+    updater_status available 'Release verification policy saved.'
+  else
+    updater_status current 'Release verification policy saved.'
+  fi
   exit 0
 fi
+updater_status checking 'Fetching and verifying the stable release manifest.'
 override=
 if [[ "$intent" =~ ^start\ (v[0-9]+\.[0-9]+\.[0-9]+)\ (true|false)$ ]]; then
   override=${BASH_REMATCH[2]}
