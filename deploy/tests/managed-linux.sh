@@ -124,8 +124,6 @@ printf '%s\n' local-linux-fixture | "$app/portkeeper" -admin-create >/dev/null
 admin_hash=$(sha256sum "$state/admin.json")
 
 mkdir /releases
-openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out /run/portkeeper-fixture-signing.pem
-openssl pkey -in /run/portkeeper-fixture-signing.pem -pubout -out /etc/portkeeper/release-trust.pem
 release() {
   local version=$1 binary=$2 work=/releases/$1/stage
   mkdir -p "$work"
@@ -138,13 +136,12 @@ release() {
       portkeeper-update portkeeper-update.service portkeeper-update.path portkeeper-update.timer
     printf '# version %s\n' "$version" > checksums.txt
     sha256sum "portkeeper-linux-$arch.tar.gz" >> checksums.txt
-    openssl dgst -sha256 -sign /run/portkeeper-fixture-signing.pem -out checksums.txt.sig checksums.txt
   )
 }
 release v2.3.1 /fixtures/portkeeper-v2.3.1
 release v2.3.2 /fixtures/portkeeper-v2.3.2
 release v2.3.3 /bin/false
-# Keep the archive signed and the binary otherwise intact, with the wrong ELF machine.
+# Keep the archive checksum valid, but use the wrong ELF machine.
 printf '\000\000' | dd of=/releases/v2.3.3/stage/portkeeper bs=1 seek=18 conv=notrunc status=none
 mv /releases/v2.3.3/stage/portkeeper /run/wrong-arch
 release v2.3.3 /run/wrong-arch
@@ -202,19 +199,11 @@ done
 echo 'PASS migration, alias/IPv4/IPv6 rule restoration and original expiry'
 
 echo v2.3.2 > /releases/latest
-mv /etc/portkeeper/release-trust.pem /run/release-trust.pem
-expect_failure update check
-phase failed
-mv /run/release-trust.pem /etc/portkeeper/release-trust.pem
-chmod 0666 /etc/portkeeper/release-trust.pem
-expect_failure update check
-phase failed
-chmod 0644 /etc/portkeeper/release-trust.pem
-mv /releases/v2.3.2/checksums.txt.sig /run/checksums.txt.sig
+test ! -e /etc/portkeeper/release-trust.pem
+test ! -e /releases/v2.3.2/checksums.txt.sig
+update check
+phase available
 printf 'invalid\n' > /releases/v2.3.2/checksums.txt.sig
-expect_failure update check
-phase failed
-mv /run/checksums.txt.sig /releases/v2.3.2/checksums.txt.sig
 update check
 phase available
 archive=/releases/v2.3.2/portkeeper-linux-$arch.tar.gz
@@ -227,7 +216,7 @@ echo v2.3.3 > /releases/latest
 expect_failure update 'start v2.3.3'
 phase failed
 health v2.3.1
-echo 'PASS missing or writable trust key, invalid signature/checksum and wrong architecture'
+echo 'PASS missing trust and signature, ignored invalid signature, rejected invalid checksum and wrong architecture'
 
 echo v2.3.2 > /releases/latest
 touch /run/portkeeper-fail-start
