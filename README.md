@@ -1,6 +1,6 @@
 # PortKeeper
 
-> The installation and systemd examples below describe the older release layout. For Mobile v2, use the [signed installer, managed configuration and enrollment instructions](docs/mobile-v2/OPERATIONS.md).
+> The installation and systemd examples below describe the older release layout. For Mobile v2, use the [installer, managed configuration and enrollment instructions](docs/mobile-v2/OPERATIONS.md).
 
 
 PortKeeper temporarily allows TCP access to configured VPS ports for the source IP that calls a configured GUID endpoint.
@@ -537,6 +537,9 @@ Login requests are limited to five per IP per sliding minute. Five invalid crede
 See [Mobile v2 operations](docs/mobile-v2/OPERATIONS.md) for enrollment, signing, migration and isolated acceptance steps, [API v2](docs/mobile-v2/API_V2.md) for protocol details, and [progress](docs/mobile-v2/PROGRESS.md) for implementation evidence and remaining release gates.
 
 ### Release signing secrets
+
+Server release signature enforcement is currently disabled for personal deployments. Installers and updaters use HTTPS from the official GitHub repository and SHA-256 checksums; no public key or signature file is required. The release workflow still signs when the existing secret is configured. Older clients and workers must be upgraded before relying on unsigned releases. Android APK signing remains mandatory for distribution.
+
 
 Run locally with authenticated GitHub CLI (`gh auth login`), OpenSSL, Python 3 (server), and JDK keytool (Android):
 
