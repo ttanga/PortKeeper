@@ -2745,9 +2745,11 @@ class _ManagementPageState extends State<ManagementPage> {
         if (accepted != true || !mounted) return;
         verify = selected;
       } catch (e) {
-        if (e is PortKeeperError && e.status == 404 && e.code == 'unknown_endpoint') {
+        if (e is PortKeeperError &&
+            ((e.status == 404 && e.code == 'unknown_endpoint') ||
+             (e.status == 503 && e.code == 'release_policy_unavailable'))) {
           if (!mounted) return;
-          final accepted = await confirm(context, 'Update older server?', 'This server uses its existing release verification policy. Update it first to enable signature settings. The service may restart.');
+          final accepted = await confirm(context, 'Update with server policy?', 'Release policy information is unavailable. Continue using the existing server verification policy without changing it? The service may restart.');
           if (!accepted || !mounted) return;
         } else {
           if (mounted) setState(() => error = displayError(e));
