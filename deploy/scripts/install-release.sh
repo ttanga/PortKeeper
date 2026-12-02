@@ -268,8 +268,10 @@ if [[ ! -e "$state/admin.json" && ! -L "$state/admin.json" ]]; then
     (set -C; umask 077; openssl rand -hex 16 > "$password_file")
   fi
   "$app/portkeeper" -admin-create -admin-user admin < "$password_file"
+fi
+# A fresh unit may not have a loaded runtime state yet. Reset only a failed unit.
+if systemctl is-failed --quiet portkeeper.service; then
   systemctl reset-failed portkeeper.service
-  systemctl restart portkeeper.service
 fi
 progress "Checking the administration HTTPS configuration"
 bootstrap_info=$("$app/portkeeper" -config "$config" -bootstrap-info)
@@ -281,11 +283,12 @@ if ! grep -Eq '"direct_https"[[:space:]]*:[[:space:]]*true' <<<"$bootstrap_info"
   progress "Generating the self-signed TLS certificate for $admin_host"
   "$app/portkeeper" -config "$config" -bootstrap-tls-host "$admin_host" -bootstrap-admin-port "$admin_port"
   progress "Enabling the HTTPS administration listener"
-  systemctl enable --now portkeeper.service
+  systemctl enable portkeeper.service
   systemctl restart portkeeper.service
 else
   progress "Keeping the existing HTTPS certificate"
-  systemctl enable --now portkeeper.service
+  systemctl enable portkeeper.service
+  systemctl restart portkeeper.service
 fi
 healthy=0
 for _ in {1..20}; do
