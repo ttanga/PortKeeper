@@ -3191,43 +3191,7 @@ class _AppSettingsState extends State<AppSettings> {
     try {
       final installed = await version;
       if (installed == null) throw StateError('Installed version unavailable');
-      final pattern = RegExp(r'^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)
-    appBar: AppBar(title: const Text('Settings')),
-    body: ListView(children: [
-      if (widget.dark != null)
-        ValueListenableBuilder<bool>(
-          valueListenable: widget.dark!,
-          builder: (context, enabled, _) => SwitchListTile(
-            title: const Text('Dark theme'),
-            value: enabled,
-            onChanged: (value) async {
-              try {
-                final saved = await native.invokeMethod<bool>('saveDarkTheme', {'enabled': value});
-                if (saved != true) throw StateError('Could not save theme.');
-                widget.dark!.value = value;
-              } catch (e) {
-                if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(displayError(e))));
-              }
-            },
-          ),
-        ),
-      const Divider(),
-      FutureBuilder<String?>(
-        future: version,
-        builder: (context, snapshot) => ListTile(
-          leading: const Icon(Icons.info_outline),
-          title: const Text('App version'),
-          subtitle: Text(snapshot.hasError
-              ? 'Unavailable'
-              : snapshot.connectionState == ConnectionState.done
-                  ? snapshot.data ?? 'Unavailable'
-                  : 'Loading…'),
-        ),
-      ),
-    ]),
-  );
-}
-);
+      final pattern = RegExp(r'^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$');
       List<BigInt> parts(String value) {
         if (!pattern.hasMatch(value)) throw FormatException('Invalid version', value);
         return value.split('.').map(BigInt.parse).toList();
@@ -3296,7 +3260,7 @@ class _AppSettingsState extends State<AppSettings> {
         ),
       const Divider(),
       FutureBuilder<String?>(
-        future: native.invokeMethod<String>('appVersion'),
+        future: version,
         builder: (context, snapshot) => ListTile(
           leading: const Icon(Icons.info_outline),
           title: const Text('App version'),
