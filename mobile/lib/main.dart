@@ -2600,7 +2600,12 @@ class _ManagementPageState extends State<ManagementPage> {
   bool installingUpdate = false;
   Timer? statusTimer;
   bool polling = false;
-  bool get updateBusy => {'queued', 'checking', 'installing', 'recovering'}.contains(data['phase']);
+  bool get staleCheck {
+    if (data['phase'] != 'checking') return false;
+    final started = DateTime.tryParse(data['time']?.toString() ?? '');
+    return started != null && DateTime.now().difference(started) > const Duration(minutes: 6);
+  }
+  bool get updateBusy => !staleCheck && {'queued', 'checking', 'installing', 'recovering'}.contains(data['phase']);
   @override
   void dispose() { statusTimer?.cancel(); super.dispose(); }
   Map<String, String> filters = {};
@@ -2782,7 +2787,7 @@ class _ManagementPageState extends State<ManagementPage> {
       }
       if (mounted && error == null) {
         setState(
-          () => error = 'Update status is still pending. Refresh to check for completion.',
+          () => error = 'Timed out waiting for the server. The updater may still be running; refresh to check its status.',
         );
       }
     } catch (e) {
@@ -2878,9 +2883,10 @@ class _ManagementPageState extends State<ManagementPage> {
               Text('Last checked: ${formatMobileDate(data['last_checked'])}'),
             if (data['phase'] == 'failed' || data['phase'] == 'rolled_back')
               Text(data['message'] as String? ?? 'Update failed', style: TextStyle(color: Theme.of(context).colorScheme.error)),
+            if (staleCheck) const Text('The server check has exceeded its time limit. Retry or refresh the status.'),
             OutlinedButton(
               onPressed: busy || updateBusy || data.isEmpty ? null : () => update(false),
-              child: (updating && !installingUpdate) || (!updating && {'queued', 'checking'}.contains(data['phase']))
+              child: (updating && !installingUpdate) || (!updating && updateBusy && {'queued', 'checking'}.contains(data['phase']))
                   ? const Row(mainAxisSize: MainAxisSize.min, children: [SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)), SizedBox(width: 8), Text('Checking for updates…')])
                   : const Text('Check for update'),
             ),
