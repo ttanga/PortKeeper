@@ -33,7 +33,7 @@ func setName(port uint16, ip net.IP) string {
 
 // Ensure retains the original temporary-only firewall behavior for legacy callers.
 func (f Firewall) Ensure(ports []uint16) error {
-	return f.ensure(ports, nil, nil)
+	return f.ensure(ports, nil, nil, nil)
 }
 
 // EnsureRules installs permanent CIDR allowances ahead of temporary ipset
@@ -73,7 +73,7 @@ func (f Firewall) EnsureRulesWithPausedOnInterfaces(rules []AccessRule, pausedPo
 			}
 		}
 	}
-	return f.ensure(ports, permanent, interfaces)
+	return f.ensure(ports, permanent, pausedPorts, interfaces)
 }
 
 func clonePausedPorts(source map[uint16]bool) map[uint16]bool {
@@ -84,7 +84,7 @@ func clonePausedPorts(source map[uint16]bool) map[uint16]bool {
 	return result
 }
 
-func (f Firewall) ensure(ports []uint16, permanent map[uint16][]string, interfaces []string) error {
+func (f Firewall) ensure(ports []uint16, permanent map[uint16][]string, pausedPorts map[uint16]bool, interfaces []string) error {
 	for _, port := range ports {
 		for _, family := range []string{"inet", "inet6"} {
 			name := fmt.Sprintf("pk_%d_%s", port, map[string]string{"inet": "v4", "inet6": "v6"}[family])
