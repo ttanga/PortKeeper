@@ -133,6 +133,16 @@ func ValidateConfig(cfg Config) (Config, time.Duration, error) {
 	if err := normalizePortIdentity(&cfg); err != nil {
 		return Config{}, 0, err
 	}
+	pauseStateByPort := make(map[uint16]bool)
+	for i, rule := range cfg.Access {
+		if previous, exists := pauseStateByPort[rule.Port]; exists && previous != rule.Paused {
+			return Config{}, 0, fmt.Errorf("access[%d].paused must match every alias for port %d", i, rule.Port)
+		}
+		pauseStateByPort[rule.Port] = rule.Paused
+		if rule.Paused {
+			pausedByPort[rule.Port] = true
+		}
+	}
 	seenGUID := make(map[string]struct{}, len(cfg.Access))
 	for i, rule := range cfg.Access {
 		cfg.Access[i].ServiceName = strings.TrimSpace(rule.ServiceName)
