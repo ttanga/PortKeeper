@@ -139,9 +139,6 @@ func ValidateConfig(cfg Config) (Config, time.Duration, error) {
 			return Config{}, 0, fmt.Errorf("access[%d].paused must match every alias for port %d", i, rule.Port)
 		}
 		pauseStateByPort[rule.Port] = rule.Paused
-		if rule.Paused {
-			pausedByPort[rule.Port] = true
-		}
 	}
 	seenGUID := make(map[string]struct{}, len(cfg.Access))
 	for i, rule := range cfg.Access {
