@@ -47,6 +47,7 @@ type AccessRule struct {
 	GUID            string   `yaml:"guid" json:"guid"`
 	Port            uint16   `yaml:"port" json:"port"`
 	AllowedNetworks []string `yaml:"allowed_networks,omitempty" json:"allowed_networks,omitempty"`
+	Paused          bool     `yaml:"paused,omitempty" json:"paused,omitempty"`
 }
 
 func LoadConfig(path string) (Config, time.Duration, error) {
