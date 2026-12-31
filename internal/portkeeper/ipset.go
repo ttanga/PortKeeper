@@ -43,11 +43,22 @@ func (f Firewall) EnsureRules(rules []AccessRule) error {
 }
 
 func (f Firewall) EnsureRulesOnInterfaces(rules []AccessRule, interfaces []string) error {
+	return f.EnsureRulesWithPausedOnInterfaces(rules, nil, interfaces)
+}
+
+// EnsureRulesWithPausedOnInterfaces leaves paused ports to the host firewall.
+// RETURN is intentional: it resumes traversal in INPUT (for example, UFW)
+// instead of accepting traffic and bypassing the host firewall.
+func (f Firewall) EnsureRulesWithPausedOnInterfaces(rules []AccessRule, pausedPorts map[uint16]bool, interfaces []string) error {
 	ports := make([]uint16, 0, len(rules))
 	seenPorts := make(map[uint16]bool)
 	permanent := make(map[uint16][]string)
 	seenNetworks := make(map[uint16]map[string]bool)
 	for _, rule := range rules {
+		if rule.Paused {
+			pausedPorts = clonePausedPorts(pausedPorts)
+			pausedPorts[rule.Port] = true
+		}
 		if !seenPorts[rule.Port] {
 			ports = append(ports, rule.Port)
 			seenPorts[rule.Port] = true
@@ -63,6 +74,14 @@ func (f Firewall) EnsureRulesOnInterfaces(rules []AccessRule, interfaces []strin
 		}
 	}
 	return f.ensure(ports, permanent, interfaces)
+}
+
+func clonePausedPorts(source map[uint16]bool) map[uint16]bool {
+	result := make(map[uint16]bool, len(source))
+	for port, paused := range source {
+		result[port] = paused
+	}
+	return result
 }
 
 func (f Firewall) ensure(ports []uint16, permanent map[uint16][]string, interfaces []string) error {
@@ -112,6 +131,14 @@ func (f Firewall) ensure(ports []uint16, permanent map[uint16][]string, interfac
 		}
 		for _, port := range ports {
 			p := strconv.Itoa(int(port))
+			if pausedPorts[port] {
+				for _, command := range []string{"iptables", "ip6tables"} {
+					if err := appendRule(command, "-p", "tcp", "--dport", p, "-j", "RETURN"); err != nil {
+						return err
+					}
+				}
+				continue
+			}
 			for _, cidr := range permanent[port] {
 				ip, _, err := net.ParseCIDR(cidr)
 				if err != nil {
