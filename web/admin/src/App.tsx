@@ -238,6 +238,28 @@ export default function App() {
     finally { setBusy(false); if (importInput.current) importInput.current.value = ""; }
   }
 
+  async function togglePortPaused(index: number) {
+    if (!config || busy) return;
+    const selected = config.access[index];
+    const paused = !selected.paused;
+    setBusy(true); setError(""); setMessage("");
+    try {
+      const response = await api("/api/config");
+      const tag = response.headers.get("ETag") ?? "";
+      if (!tag || tag !== configTag) throw new Error(t("legacy_reload_required"));
+      const saved = await response.json() as Config;
+      const matches = saved.access.map((item, i) => ({item, i})).filter(({item}) =>
+        selected.port_id ? item.port_id === selected.port_id : item.port === selected.port);
+      if (matches.length === 0) throw new Error(t("legacy_reload_required"));
+      for (const {item, i} of matches) saved.access[i] = {...item, paused};
+      const result = await api("/api/config", {method: "PUT", headers: {"If-Match": tag}, body: JSON.stringify(saved)});
+      const applied = await result.json() as {config: Config};
+      setConfig(applied.config);
+      setConfigTag(result.headers.get("ETag") ?? "");
+    } catch (e) { setError(String(e)); }
+    finally { setBusy(false); }
+  }
+
   async function toggleLegacy(index: number) {
     if (!config || busy) return;
     const rule = config.access[index];
@@ -372,7 +394,7 @@ export default function App() {
           <div className="section-title"><div><h2>{t("access_rules")}</h2><p className="muted">{t("changes_take_effect_after_saving_the_configuration")}</p></div><button className="secondary compact" onClick={() => { if (window.location.protocol === "https:") { setCreatePort(true); return; } setConfig({ ...config, access: [...config.access, { service_name: "", guid: "", legacy_enabled: false, port: 8080, path: "/", allowed_networks: [] }] }); setExpandedRule(config.access.length); }}>{t("add_rule")}</button></div>
           {createPort && <PortCreator api={api} onSave={() => { setCreatePort(false); void loadConfig(); }} onCancel={() => setCreatePort(false)} />}
           <div className="table-scroll"><table className="access-table"><thead><tr><th>{t("service")}</th><th>{t("status")}</th><th>{t("tcp_port")}</th><th>CIDR</th><th>{t("actions")}</th></tr></thead><tbody>
-            {config.access.map((rule, index) => <Fragment key={index}><tr><td className="service-cell"><input aria-label={t("service_name")} value={rule.service_name ?? ""} maxLength={120} placeholder={t("name")} onChange={e => updateRule(index, { service_name: e.target.value })}/></td><td className="access-status-cell">{(() => { const entry = accessStatus?.entries.find(item => item.port === rule.port && Date.parse(item.expires_at) > now); return entry ? <span className="access-remaining" title={t("current_ip_until", {ip: entry.ip, date: formatDate(entry.expires_at)})}>{t("available_for_my_ip")} {remainingTime(entry.expires_at, now)}</span> : <span className="access-unavailable" title={t("no_active_temporary_grant_for_the_current_ip")}>{t("unavailable_for_my_ip")}</span>; })()}</td>
+            {config.access.map((rule, index) => <Fragment key={index}><tr><td className="service-cell"><input aria-label={t("service_name")} value={rule.service_name ?? ""} maxLength={120} placeholder={t("name")} onChange={e => updateRule(index, { service_name: e.target.value })}/></td><td className="access-status-cell"><div className="port-status-control"><button type="button" className="secondary compact pause-toggle" disabled={busy} onClick={() => void togglePortPaused(index)} title={t(rule.paused ? "unpause_port" : "pause_port")} aria-label={t(rule.paused ? "unpause_port" : "pause_port")}>{rule.paused ? "▶" : "Ⅱ"}</button>{rule.paused ? <span className="access-paused">{t("paused")}</span> : (() => { const entry = accessStatus?.entries.find(item => item.port === rule.port && Date.parse(item.expires_at) > now); return entry ? <span className="access-remaining" title={t("current_ip_until", {ip: entry.ip, date: formatDate(entry.expires_at)})}>{t("available_for_my_ip")} {remainingTime(entry.expires_at, now)}</span> : <span className="access-unavailable" title={t("no_active_temporary_grant_for_the_current_ip")}>{t("unavailable_for_my_ip")}</span>; })()}</div></td>
 
               <td><input className="port-input" aria-label={t("tcp_port")} type="number" min="1" max="65535" value={rule.port} onChange={e => updateRule(index, { port: Number(e.target.value) })}/></td>
               <td><span className="cidr-count">{(rule.allowed_networks ?? []).length || "—"}</span></td>
