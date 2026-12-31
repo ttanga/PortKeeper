@@ -2148,13 +2148,14 @@ class _ServerViewState extends State<ServerView> with WidgetsBindingObserver {
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    IconButton(
-                      tooltip: 'Open or renew access for my IP',
-                      onPressed: busy ? null : () => operation(() async {
-                        await api.call('POST', 'access', body: {'port': port['port']});
-                      }),
-                      icon: const Icon(Icons.refresh),
-                    ),
+                    if (port['paused'] != true)
+                      IconButton(
+                        tooltip: 'Open or renew access for my IP',
+                        onPressed: busy ? null : () => operation(() async {
+                          await api.call('POST', 'access', body: {'port': port['port']});
+                        }),
+                        icon: const Icon(Icons.refresh),
+                      ),
                     PopupMenuButton<String>(
                       enabled: !busy,
                       tooltip: 'More actions',
