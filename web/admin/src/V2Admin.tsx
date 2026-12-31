@@ -7,6 +7,7 @@ export type Rule = {
   legacy_enabled?: boolean;
   port: number;
   port_id?: string;
+  paused?: boolean;
   path?: string;
   allowed_networks?: string[];
   legacy_mode?: "disabled" | "optional" | "required";
