@@ -117,6 +117,10 @@ textarea::placeholder,input::placeholder{color:#657c9c}
 }
 
 /* Current IP access countdown, including narrow mobile rule cards. */
+.port-status-control{display:flex;align-items:center;gap:8px;min-width:0}
+.port-status-control .pause-toggle{flex:0 0 auto;min-width:32px;padding:5px 8px}
+.access-paused{display:inline-flex;align-items:center;max-width:100%;font-size:12px;font-weight:700;color:#facc15;white-space:nowrap}
+@media(max-width:700px){.port-status-control{flex-wrap:wrap}.port-status-control .access-paused{white-space:normal}}
 .access-remaining{display:inline-flex;align-items:center;max-width:100%;font-size:12px;font-weight:650;color:#6ee7b7;white-space:nowrap;font-variant-numeric:tabular-nums}
 @media(max-width:700px){.table-actions .access-remaining{flex:0 1 auto;white-space:normal}}
 

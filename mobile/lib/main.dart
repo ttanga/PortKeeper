@@ -2136,27 +2136,49 @@ class _ServerViewState extends State<ServerView> with WidgetsBindingObserver {
                 title: Text((port['service_name'] as String? ?? '').isEmpty
                     ? 'TCP ${port['port']}' : port['service_name'] as String),
                 subtitle: Text(
-                  remaining(port['port'] as int).inSeconds > 0
-                    ? 'TCP ${port['port']} · ${remaining(port['port'] as int).toString().split('.').first}'
-                    : 'TCP ${port['port']} · No temporary access',
-                  style: TextStyle(color: remaining(port['port'] as int).inSeconds > 0
-                    ? Colors.green : null),
+                  port['paused'] == true
+                    ? 'TCP ${port['port']} · Paused'
+                    : remaining(port['port'] as int).inSeconds > 0
+                      ? 'TCP ${port['port']} · ${remaining(port['port'] as int).toString().split('.').first}'
+                      : 'TCP ${port['port']} · No temporary access',
+                  style: TextStyle(color: port['paused'] == true
+                    ? Colors.amber
+                    : remaining(port['port'] as int).inSeconds > 0 ? Colors.green : null),
                 ),
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    IconButton(
-                      tooltip: 'Open or renew access for my IP',
-                      onPressed: busy ? null : () => operation(() async {
-                        await api.call('POST', 'access', body: {'port': port['port']});
-                      }),
-                      icon: const Icon(Icons.refresh),
-                    ),
+                    if (port['paused'] != true)
+                      IconButton(
+                        tooltip: 'Open or renew access for my IP',
+                        onPressed: busy ? null : () => operation(() async {
+                          await api.call('POST', 'access', body: {'port': port['port']});
+                        }),
+                        icon: const Icon(Icons.refresh),
+                      ),
                     PopupMenuButton<String>(
                       enabled: !busy,
                       tooltip: 'More actions',
                       onSelected: (action) async {
                         switch (action) {
+                          case 'pause':
+                            await operation(() async {
+                              final aliases = rules.where((r) => r['port_id'] == port['port_id']).toList();
+                              if (aliases.isEmpty) throw const FormatException('Port aliases not found.');
+                              await api.call('PUT', 'ports/${port['port_id']}', body: {
+                                'revision': portData['revision'],
+                                'rules': aliases.map((alias) => {...alias, 'paused': true}).toList(),
+                              });
+                            });
+                          case 'unpause':
+                            await operation(() async {
+                              final aliases = rules.where((r) => r['port_id'] == port['port_id']).toList();
+                              if (aliases.isEmpty) throw const FormatException('Port aliases not found.');
+                              await api.call('PUT', 'ports/${port['port_id']}', body: {
+                                'revision': portData['revision'],
+                                'rules': aliases.map((alias) => {...alias, 'paused': false}).toList(),
+                              });
+                            });
                           case 'grants': await showGrants(port);
                           case 'open': await operation(() => openService(port), reload: false);
                           case 'edit': await editPort(port);
@@ -2172,6 +2194,10 @@ class _ServerViewState extends State<ServerView> with WidgetsBindingObserver {
                         }
                       },
                       itemBuilder: (_) => [
+                        PopupMenuItem(
+                          value: port['paused'] == true ? 'unpause' : 'pause',
+                          child: Text(port['paused'] == true ? 'Unpause' : 'Pause'),
+                        ),
                         const PopupMenuItem(value: 'edit', child: Text('Edit')),
                         const PopupMenuItem(value: 'open', child: Text('Open in browser')),
                         const PopupMenuItem(value: 'legacy', child: Text('Legacy links')),

@@ -122,7 +122,7 @@ func (s *Server) ApplyConfig(cfg Config, ttl time.Duration) error {
 		}
 	}
 	restoreOldFirewall := func() {
-		_ = s.firewall.EnsureRulesOnInterfaces(oldRules, s.interfaces)
+		_ = s.firewall.EnsureRulesWithPausedOnInterfaces(oldRules, nil, s.interfaces)
 		for _, port := range union {
 			_ = s.firewall.FlushPort(port)
 		}
@@ -135,7 +135,7 @@ func (s *Server) ApplyConfig(cfg Config, ttl time.Duration) error {
 		_ = s.store.Save(oldEntries)
 	}
 
-	if err := s.firewall.EnsureRulesOnInterfaces(cfg.Access, cfg.Firewall.ProtectedInterfaces); err != nil {
+	if err := s.firewall.EnsureRulesWithPausedOnInterfaces(cfg.Access, nil, cfg.Firewall.ProtectedInterfaces); err != nil {
 		restoreOldFirewall()
 		return fmt.Errorf("rebuild firewall chains: %w", err)
 	}

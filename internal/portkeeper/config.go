@@ -47,6 +47,7 @@ type AccessRule struct {
 	GUID            string   `yaml:"guid" json:"guid"`
 	Port            uint16   `yaml:"port" json:"port"`
 	AllowedNetworks []string `yaml:"allowed_networks,omitempty" json:"allowed_networks,omitempty"`
+	Paused          bool     `yaml:"paused,omitempty" json:"paused,omitempty"`
 }
 
 func LoadConfig(path string) (Config, time.Duration, error) {
@@ -131,6 +132,13 @@ func ValidateConfig(cfg Config) (Config, time.Duration, error) {
 	}
 	if err := normalizePortIdentity(&cfg); err != nil {
 		return Config{}, 0, err
+	}
+	pauseStateByPort := make(map[uint16]bool)
+	for i, rule := range cfg.Access {
+		if previous, exists := pauseStateByPort[rule.Port]; exists && previous != rule.Paused {
+			return Config{}, 0, fmt.Errorf("access[%d].paused must match every alias for port %d", i, rule.Port)
+		}
+		pauseStateByPort[rule.Port] = rule.Paused
 	}
 	seenGUID := make(map[string]struct{}, len(cfg.Access))
 	for i, rule := range cfg.Access {
