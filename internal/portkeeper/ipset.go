@@ -54,9 +54,11 @@ func (f Firewall) EnsureRulesWithPausedOnInterfaces(rules []AccessRule, pausedPo
 	seenPorts := make(map[uint16]bool)
 	permanent := make(map[uint16][]string)
 	seenNetworks := make(map[uint16]map[string]bool)
+	if pausedPorts == nil {
+		pausedPorts = make(map[uint16]bool)
+	}
 	for _, rule := range rules {
 		if rule.Paused {
-			pausedPorts = clonePausedPorts(pausedPorts)
 			pausedPorts[rule.Port] = true
 		}
 		if !seenPorts[rule.Port] {
@@ -74,14 +76,6 @@ func (f Firewall) EnsureRulesWithPausedOnInterfaces(rules []AccessRule, pausedPo
 		}
 	}
 	return f.ensure(ports, permanent, pausedPorts, interfaces)
-}
-
-func clonePausedPorts(source map[uint16]bool) map[uint16]bool {
-	result := make(map[uint16]bool, len(source))
-	for port, paused := range source {
-		result[port] = paused
-	}
-	return result
 }
 
 func (f Firewall) ensure(ports []uint16, permanent map[uint16][]string, pausedPorts map[uint16]bool, interfaces []string) error {
